@@ -249,6 +249,10 @@ const revalidateCart = () => {
 const refreshLiveMenu = async (forceRender = false) => {
     try {
         const data = await apiFetchPublicMenu();
+        if (data && Array.isArray(data.coupons) && data.coupons.length) {
+            CONFIG.coupons = data.coupons;
+            CONFIG.couponCode = data.coupons.map((c) => c.code);
+        }
         const sig = buildMenuSignature(data);
         if (!forceRender && liveMenuState.loaded && sig === liveMenuState.signature) {
             return;
@@ -271,7 +275,7 @@ const refreshLiveMenu = async (forceRender = false) => {
 
         const brand = document.querySelector(".navbar-brand");
         if (brand) {
-            brand.textContent = `🍽️ ${liveMenuState.restaurantName}`;
+            brand.textContent = "🍽️ Smart Canteen";
         }
 
         revalidateCart();

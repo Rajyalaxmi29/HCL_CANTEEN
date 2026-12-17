@@ -32,14 +32,16 @@
     const renderHint = () => {
         const hint = $q("qrHint");
         if (!hint) return;
+        const menuUrl = buildMenuUrl();
+        const openLink = `<div class="mt-2"><a href="${menuUrl}" class="btn btn-sm btn-accent">Open Customer Menu →</a> <code class="d-inline-block ms-1 small text-break">${menuUrl}</code></div>`;
         if (currentSavedBase && parseBase(currentSavedBase)) {
-            hint.innerHTML = `<button type="button" class="btn btn-sm btn-primary" id="qrResetBtn">Use this page's address</button><div id="qrError" class="text-danger mt-1"></div>`;
+            hint.innerHTML = `<button type="button" class="btn btn-sm btn-primary" id="qrResetBtn">Use this page's address</button>${openLink}<div id="qrError" class="text-danger mt-1"></div>`;
         } else if (isLocalOnly()) {
-            hint.innerHTML = `<div class="text-warning-emphasis mb-2">⚠️ Phones cannot open <b>localhost</b>. Enter this computer's address (same Wi-Fi), e.g. <b>http://192.168.1.10:5174/canteen/</b></div>
-                <div class="input-group input-group-sm"><input id="qrBaseInput" class="form-control" type="url" placeholder="http://192.168.1.10:5174/canteen/" aria-label="Public address of this site"><button type="button" class="btn btn-accent" id="qrSaveBtn">Update QR</button></div>
-                <div id="qrError" class="text-danger mt-1"></div>`;
+            hint.innerHTML = `<div class="text-warning-emphasis mb-2">⚠️ Phones cannot open <b>localhost</b>. Enter this computer's address (same Wi-Fi), e.g. <b>http://192.168.1.10:5000/canteen/</b></div>
+                <div class="input-group input-group-sm"><input id="qrBaseInput" class="form-control" type="url" placeholder="http://192.168.1.10:5000/canteen/" aria-label="Public address of this site"><button type="button" class="btn btn-accent" id="qrSaveBtn">Update QR</button></div>
+                ${openLink}<div id="qrError" class="text-danger mt-1"></div>`;
         } else {
-            hint.textContent = "";
+            hint.innerHTML = openLink;
         }
     };
 

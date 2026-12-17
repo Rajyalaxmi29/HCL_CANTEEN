@@ -23,11 +23,24 @@ const calculateComboDiscount = items => {
     return Math.max(0, round2(comboCount * (pair - CONFIG.comboPrice)));
 };
 
-// Returns { ok, message } - only checks the code text
+// Returns matching coupon rule from MongoDB-synced CONFIG.coupons or fallback CONFIG defaults
+const getCouponRule = code => {
+    const entered = (code || "").trim().toUpperCase();
+    if (!entered) return null;
+    if (Array.isArray(CONFIG.coupons) && CONFIG.coupons.length) {
+        return CONFIG.coupons.find(c => String(c.code || "").toUpperCase() === entered) || null;
+    }
+    if (Array.isArray(CONFIG.couponCode) && CONFIG.couponCode.includes(entered)) {
+        return { code: entered, discountRate: CONFIG.couponRate, minSubtotal: CONFIG.minimumCouponAmount };
+    }
+    return null;
+};
+
+// Returns { ok, message } - checks the code against live MongoDB coupons
 const validateCoupon = code => {
     const entered = (code || "").trim().toUpperCase();
     if (!entered) return { ok: false, message: "Please enter a coupon code" };
-    if (!CONFIG.couponCode.includes(entered)) return { ok: false, message: "Invalid coupon code" };
+    if (!getCouponRule(entered)) return { ok: false, message: "Invalid coupon code" };
     return { ok: true, message: "" };
 };
 
@@ -37,14 +50,17 @@ const calculateBill = (items, couponCode = "") => {
     const subtotal = round2(items.reduce((sum, { price, qty }) => sum + price * qty, 0));
     const comboDiscount = round2(calculateComboDiscount(items));
     const afterCombo = round2(subtotal - comboDiscount);
-    const couponValid = validateCoupon(couponCode).ok;
-    const couponApplied = couponValid && afterCombo >= CONFIG.minimumCouponAmount;
-    const discount = couponApplied ? round2(afterCombo * CONFIG.couponRate) : 0;
+    const couponRule = getCouponRule(couponCode);
+    const couponValid = Boolean(couponRule);
+    const minAmount = couponRule ? Number(couponRule.minSubtotal || 0) : CONFIG.minimumCouponAmount;
+    const rate = couponRule ? Number(couponRule.discountRate || 0) : CONFIG.couponRate;
+    const couponApplied = couponValid && afterCombo >= minAmount;
+    const discount = couponApplied ? round2(afterCombo * rate) : 0;
     const taxableAmount = round2(afterCombo - discount);
     const gst = round2(taxableAmount * CONFIG.gstRate);          // GST always after discounts
     const grandTotal = round2(taxableAmount + gst);
     const couponStatus = !couponCode ? "" : !couponValid ? validateCoupon(couponCode).message
-        : couponApplied ? "Coupon applied" : `Minimum subtotal of ${formatMoney(CONFIG.minimumCouponAmount)} required for ${couponCode.trim().toUpperCase()}.`;
+        : couponApplied ? "Coupon applied" : `Minimum subtotal of ${formatMoney(minAmount)} required for ${couponCode.trim().toUpperCase()}.`;
     const totalQty = items.reduce((s, i) => s + i.qty, 0);
     return { subtotal, comboDiscount, couponApplied, couponStatus, discount, taxableAmount, gst, grandTotal, totalQty };
 };

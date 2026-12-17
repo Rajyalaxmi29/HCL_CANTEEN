@@ -29,6 +29,7 @@ import {
   round2,
   syncCanteenItemsToActiveMenus,
   syncMenuItemsToCollection,
+  toPaise,
 } from "./canteenCore.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -53,6 +54,22 @@ const BUILT_IN_TEMPLATES = [
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
 app.use("/canteen", express.static(canteenPublicDir));
+app.use(express.static(canteenPublicDir));
+
+const template1Path = path.resolve(__dirname, "../template1.png");
+const template1BgPath = path.resolve(__dirname, "../template1_bg.png");
+app.get("/canteen/assets/images/template1.png", (_req, res) => res.sendFile(template1Path));
+app.get("/template1.png", (_req, res) => res.sendFile(template1Path));
+const sendTemplate1Bg = (_req, res) => {
+  res.type("image/jpeg");
+  res.sendFile(template1BgPath);
+};
+app.get("/canteen/assets/images/template1_bg.png", sendTemplate1Bg);
+app.get("/canteen/template1_bg.png", sendTemplate1Bg);
+app.get("/template1_bg.png", sendTemplate1Bg);
+
+app.get("/", (_req, res) => res.redirect("/canteen/index.html"));
+app.get("/dashboard", (_req, res) => res.sendFile(path.join(canteenPublicDir, "owner.html")));
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -682,19 +699,21 @@ function formatCustomerOrderResponse(doc) {
 }
 
 function buildPublicMenuItemsWithStore(menuDoc, canteenItems) {
+  const formatStoreItem = (ci) => ({
+    id: ci.legacyId || String(ci._id),
+    name: ci.name,
+    price: ci.price,
+    category: ci.category || "General",
+    foodType: ci.foodType || "General",
+    description: ci.description || "",
+    image: ci.image || "",
+    stock: ci.trackedStock !== false ? ci.stock : null,
+    trackedStock: ci.trackedStock !== false,
+    initialStock: ci.initialStock,
+  });
+
   if (!menuDoc) {
-    return canteenItems.map((ci) => ({
-      id: ci.legacyId || String(ci._id),
-      name: ci.name,
-      price: ci.price,
-      category: ci.category || "General",
-      foodType: ci.foodType || "General",
-      description: ci.description || "",
-      image: ci.image || "",
-      stock: ci.trackedStock !== false ? ci.stock : null,
-      trackedStock: ci.trackedStock !== false,
-      initialStock: ci.initialStock,
-    }));
+    return canteenItems.map(formatStoreItem);
   }
 
   const fromMenu = extractPublicMenuItems(menuDoc);
@@ -705,18 +724,34 @@ function buildPublicMenuItemsWithStore(menuDoc, canteenItems) {
     byName.set(ci.name.trim().toLowerCase(), ci);
   }
 
-  return fromMenu.map((item) => {
+  const merged = [];
+  const matchedStoreIds = new Set();
+
+  for (const item of fromMenu) {
     const matched = byLegacy.get(item.id) || byName.get(item.name.trim().toLowerCase());
-    if (!matched) return item;
-    return {
+    if (!matched) continue;
+    matchedStoreIds.add(String(matched._id));
+    merged.push({
       ...item,
       name: matched.name,
       price: matched.price,
+      category: matched.category || item.category,
+      foodType: matched.foodType || item.foodType,
+      description: matched.description ?? item.description,
+      image: matched.image ?? item.image,
       stock: matched.trackedStock !== false ? matched.stock : null,
       trackedStock: matched.trackedStock !== false,
       initialStock: matched.initialStock,
-    };
-  });
+    });
+  }
+
+  for (const ci of canteenItems) {
+    if (!matchedStoreIds.has(String(ci._id))) {
+      merged.push(formatStoreItem(ci));
+    }
+  }
+
+  return merged;
 }
 
 app.get("/api/public/menu", requireDb, async (req, res) => {
@@ -730,6 +765,7 @@ app.get("/api/public/menu", requireDb, async (req, res) => {
     }).sort({ createdAt: 1 });
     const items = buildPublicMenuItemsWithStore(menuDoc, canteenItems);
     const categories = Array.from(new Set(items.map((item) => item.category).filter(Boolean)));
+    const couponDocs = await Coupon.find({ active: true }).sort({ code: 1 });
 
     res.json({
       ok: true,
@@ -740,6 +776,11 @@ app.get("/api/public/menu", requireDb, async (req, res) => {
       menuName: menuDoc?.name || "Menu",
       menuUpdatedAt: menuDoc?.updatedAt instanceof Date ? menuDoc.updatedAt.toISOString() : null,
       menuBaseUrl: ownerAccount?.menuBaseUrl || "",
+      coupons: couponDocs.map((c) => ({
+        code: c.code,
+        discountRate: c.discountRate,
+        minSubtotal: c.minSubtotal,
+      })),
       categories,
       items,
     });
@@ -752,10 +793,7 @@ app.get("/api/public/menu", requireDb, async (req, res) => {
 app.patch("/api/public/menu-base", requireDb, async (req, res) => {
   try {
     const { menuBaseUrl } = req.body || {};
-    const { ownerAccount } = await resolvePublicContext(req);
-    if (!ownerAccount) {
-      return res.status(404).json({ error: "Canteen owner account not found." });
-    }
+    let { ownerAccount } = await resolvePublicContext(req);
     const nextUrl = String(menuBaseUrl || "").trim();
     if (nextUrl) {
       let parsed;
@@ -768,8 +806,23 @@ app.patch("/api/public/menu-base", requireDb, async (req, res) => {
         return res.status(400).json({ error: "Enter a full address starting with http:// or https://" });
       }
     }
-    ownerAccount.menuBaseUrl = nextUrl;
-    await ownerAccount.save();
+    if (!ownerAccount) {
+      ownerAccount = await OwnerAccount.findOneAndUpdate(
+        { email: "owner@smartcanteen.local" },
+        {
+          $setOnInsert: {
+            email: "owner@smartcanteen.local",
+            passwordHash: hashPassword("smart-canteen-default"),
+            restaurantName: "Smart Canteen",
+          },
+          $set: { menuBaseUrl: nextUrl },
+        },
+        { upsert: true, new: true },
+      );
+    } else {
+      ownerAccount.menuBaseUrl = nextUrl;
+      await ownerAccount.save();
+    }
     res.json({ ok: true, menuBaseUrl: ownerAccount.menuBaseUrl });
   } catch (error) {
     console.error("Update menu base URL error:", error);
@@ -781,15 +834,16 @@ app.get("/api/public/cart", requireDb, async (req, res) => {
   try {
     const customerId = ensureCustomerId(req, res);
     const { menuDoc, ownerAccount } = await resolvePublicContext(req);
-    const ownerEmail = menuDoc?.ownerEmail || ownerAccount?.email || "";
-    if (!ownerEmail) {
-      return res.json({ items: [] });
-    }
+    const rawOwner = menuDoc?.ownerEmail || ownerAccount?.email || "";
+    const cartOwner = rawOwner || "system";
 
-    const canteenItems = await CanteenItem.find({ ownerEmail, isDeleted: { $ne: true } }).sort({ createdAt: 1 });
+    const canteenItems = await CanteenItem.find({
+      ...(rawOwner ? { ownerEmail: rawOwner } : { ownerEmail: "" }),
+      isDeleted: { $ne: true },
+    }).sort({ createdAt: 1 });
     const menuItems = buildPublicMenuItemsWithStore(menuDoc, canteenItems);
     const menuById = new Map(menuItems.map((item) => [item.id, item]));
-    const cartDoc = await CustomerCart.findOne({ customerId, ownerEmail });
+    const cartDoc = await CustomerCart.findOne({ customerId, ownerEmail: cartOwner });
     if (!cartDoc) {
       return res.json({ items: [] });
     }
@@ -806,7 +860,7 @@ app.get("/api/public/cart", requireDb, async (req, res) => {
 
     if (validated.length !== (cartDoc.items || []).length) {
       await CustomerCart.findOneAndUpdate(
-        { customerId, ownerEmail },
+        { customerId, ownerEmail: cartOwner },
         { $set: { items: validated.map((v) => ({ itemId: v.id, qty: v.qty })) } },
       );
     }
@@ -822,13 +876,14 @@ app.put("/api/public/cart", requireDb, async (req, res) => {
   try {
     const customerId = ensureCustomerId(req, res);
     const { menuDoc, ownerAccount } = await resolvePublicContext(req);
-    const ownerEmail = menuDoc?.ownerEmail || ownerAccount?.email || "";
-    if (!ownerEmail) {
-      return res.json({ items: [] });
-    }
+    const rawOwner = menuDoc?.ownerEmail || ownerAccount?.email || "";
+    const cartOwner = rawOwner || "system";
 
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-    const canteenItems = await CanteenItem.find({ ownerEmail, isDeleted: { $ne: true } }).sort({ createdAt: 1 });
+    const canteenItems = await CanteenItem.find({
+      ...(rawOwner ? { ownerEmail: rawOwner } : { ownerEmail: "" }),
+      isDeleted: { $ne: true },
+    }).sort({ createdAt: 1 });
     const menuById = new Map(buildPublicMenuItemsWithStore(menuDoc, canteenItems).map((item) => [item.id, item]));
     const nextItems = [];
     for (const entry of rawItems) {
@@ -842,7 +897,7 @@ app.put("/api/public/cart", requireDb, async (req, res) => {
     }
 
     await CustomerCart.findOneAndUpdate(
-      { customerId, ownerEmail },
+      { customerId, ownerEmail: cartOwner },
       { $set: { items: nextItems } },
       { upsert: true, new: true },
     );
@@ -881,7 +936,7 @@ app.post("/api/public/orders", requireDb, async (req, res) => {
       path: req.path,
     });
 
-    if (result.statusCode === 201 && ownerEmail !== "system") {
+    if (result.statusCode === 201) {
       await CustomerCart.findOneAndUpdate(
         { customerId, ownerEmail },
         { $set: { items: [] } },
@@ -921,12 +976,17 @@ app.get("/api/public/owner-summary", requireDb, async (req, res) => {
         initialStock: initial,
         stock: item.trackedStock ? remaining : null,
         trackedStock: item.trackedStock,
+        category: item.category || "General",
+        foodType: item.foodType || "General",
+        description: item.description || "",
+        image: item.image || "",
       };
     });
 
     res.json({
       ok: true,
       restaurantName: ownerAccount?.restaurantName || "Smart Canteen",
+      tagline: ownerAccount?.tagline || "",
       menu: formattedMenu,
       salesReport,
       orders: orderDocs.map(formatCustomerOrderResponse),
@@ -977,14 +1037,19 @@ const createItemHandler = async (req, res) => {
     if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: "Valid non-negative price is required." });
     if (!Number.isInteger(stock) || stock < 0) return res.status(400).json({ error: "Stock must be a non-negative integer." });
 
-    const duplicate = await findCanteenItem(name, "");
+    const { menuDoc, ownerAccount } = await resolvePublicContext(req);
+    const ownerEmail = menuDoc?.ownerEmail || ownerAccount?.email || "";
+
+    const duplicate = await findCanteenItem(name, ownerEmail);
     if (duplicate) {
       return res.status(409).json({ error: `Item "${name}" already exists.` });
     }
 
     const created = await CanteenItem.create({
       name,
+      ownerEmail,
       price,
+      pricePaise: toPaise(price),
       stock,
       initialStock: stock,
       trackedStock: true,
@@ -993,6 +1058,25 @@ const createItemHandler = async (req, res) => {
       description,
       image,
     });
+
+    if (menuDoc) {
+      const key = `${category}-${foodType === "General" ? "General" : foodType}`;
+      const nextMap = { ...(menuDoc.itemsByCategory || {}) };
+      const entry = {
+        id: created.legacyId || String(created._id),
+        name: created.name,
+        category: created.category,
+        price: created.price,
+        stock: created.stock,
+        initialStock: created.initialStock,
+        trackedStock: true,
+        foodType: created.foodType,
+        description: created.description,
+        image: created.image,
+      };
+      nextMap[key] = [...(Array.isArray(nextMap[key]) ? nextMap[key] : []), entry];
+      await Menu.findByIdAndUpdate(menuDoc._id, { $set: { itemsByCategory: nextMap } });
+    }
 
     await recordAuditLog({
       action: "ITEM_CREATED",
@@ -1020,7 +1104,7 @@ const updateItemHandler = async (req, res) => {
     if (req.body?.name !== undefined) {
       const nextName = String(req.body.name || "").trim();
       if (!nextName) return res.status(400).json({ error: "Item name cannot be empty." });
-      const dup = await findCanteenItem(nextName);
+      const dup = await findCanteenItem(nextName, existing.ownerEmail || "");
       if (dup && String(dup._id) !== String(existing._id)) {
         return res.status(409).json({ error: `Item "${nextName}" already exists.` });
       }
@@ -1032,6 +1116,7 @@ const updateItemHandler = async (req, res) => {
         return res.status(400).json({ error: "Price must be a valid non-negative number." });
       }
       updates.price = nextPrice;
+      updates.pricePaise = toPaise(nextPrice);
     }
     if (req.body?.stock !== undefined) {
       const nextStock = Number(req.body.stock);
@@ -1073,6 +1158,31 @@ const deleteItemHandler = async (req, res) => {
 
     const oldSnapshot = { name: existing.name, price: existing.price, stock: existing.stock, isDeleted: false };
     await CanteenItem.findByIdAndUpdate(existing._id, { $set: { isDeleted: true } });
+
+    const menuQuery = existing.ownerEmail ? { ownerEmail: existing.ownerEmail } : {};
+    const menus = await Menu.find(menuQuery);
+    const idCandidates = new Set([String(existing._id), existing.legacyId].filter(Boolean));
+    const lowerName = existing.name.trim().toLowerCase();
+    for (const menuDoc of menus) {
+      let changed = false;
+      const nextMap = { ...(menuDoc.itemsByCategory || {}) };
+      for (const [key, list] of Object.entries(nextMap)) {
+        if (!Array.isArray(list)) continue;
+        const filtered = list.filter((raw) => {
+          if (!raw) return false;
+          const matchId = raw.id && idCandidates.has(String(raw.id));
+          const matchName = raw.name && String(raw.name).trim().toLowerCase() === lowerName;
+          return !(matchId || matchName);
+        });
+        if (filtered.length !== list.length) {
+          nextMap[key] = filtered;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await Menu.findByIdAndUpdate(menuDoc._id, { $set: { itemsByCategory: nextMap } });
+      }
+    }
     await recordAuditLog({
       collection: "items",
       recordId: String(existing._id),

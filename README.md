@@ -1,38 +1,24 @@
-# React + TypeScript + Vite
+# HCL Smart Canteen
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A canteen application implemented with HTML5, CSS3, vanilla JavaScript, Node.js, Express.js and MongoDB.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Create `.env` from `.env.example` and set `MONGODB_URI` if needed.
+2. Install dependencies:
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```powershell
+npm install
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+3. Start MongoDB and the server:
 
-## Restaurant dashboard
+```powershell
+npm start
+```
 
-After completing and sending the menu, choose **Open Dashboard**. The dashboard is also available directly at `/dashboard` (for example, `http://localhost:5173/dashboard` while running the Vite dev server).
+4. Open:
+   - Customer page: `http://localhost:5000/`
+   - Owner dashboard: `http://localhost:5000/dashboard`
 
-The dashboard's orders, robots, tables, alerts, analytics, and Control actions currently use browser-local demonstration data. Control is a simulation only and does not connect to or move physical robots. The Control page displays its demo-only operator credentials; they are not production authentication. Demo records persist in this browser and can be reset from Dashboard → Settings.
+The default MongoDB URI is `mongodb://127.0.0.1:27017/smart_canteen`.

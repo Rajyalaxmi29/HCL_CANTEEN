@@ -5,7 +5,7 @@ const formatMoney = (n) => `₹${round2(n).toFixed(2)}`;
 const resolveApiBase = () => {
     if (typeof window !== "undefined" && window.location) {
         const { protocol, port } = window.location;
-        if ((protocol === "http:" || protocol === "https:") && (port === "5000" || port === "5174")) {
+        if ((protocol === "http:" || protocol === "https:") && (port === "5000" || port === "5174" || port === "")) {
             return "";
         }
     }
