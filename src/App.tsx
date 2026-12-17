@@ -1,23 +1,22 @@
 import { Component as BeamsBackground } from "@/components/ui/beams-background";
-import AppleCardCarousel from "@/components/ui/carousel-08";
 import template1Background from "../template1_bg.png";
-import template2Background from "../template2_bg.png";
-import template3Background from "../template3_bg.png";
-import template4Background from "../template4_bg.png";
-import template5Background from "../template5_bg.png";
-import template6Background from "../template6_bg.png";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { ArrowLeft, Search, X } from "lucide-react";
-import { RestaurantMediaUpload, type MediaFiles } from "@/components/ui/restaurant-media-upload";
-import { RestaurantReview } from "@/components/ui/restaurant-review";
-import { RestaurantSuccess } from "@/components/ui/restaurant-success";
 import { Dashboard } from "@/components/ui/dashboard";
 import { type ManagedMenu, type ManagedTemplate, type MenuSection, type TemplateId } from "@/components/ui/menu-management";
+import {
+  apiAuthMe,
+  apiGetMenus,
+  apiLogin,
+  apiLogout,
+  apiSaveMenu,
+  apiSignup,
+  apiUpdateProfile,
+  type OwnerProfile,
+} from "@/lib/api";
 import GlassCard from "@/components/ui/glass-card";
 import MenuItemConfigurator, { type MenuItem } from "@/components/ui/menu-item-configurator";
 import MenuPreview from "@/components/ui/menu-preview";
 import FoodTypeIndicator from "@/components/ui/food-type-indicator";
-import UniqueLoading from "@/components/ui/morph-loading";
 
 interface RestaurantConfig {
   restaurantName: string;
@@ -122,94 +121,32 @@ type TemplateScreen = "template1" | "template2" | "template3" | "template4" | "t
 
 const templateBackgrounds: Record<TemplateScreen, string> = {
   template1: template1Background,
-  template2: template2Background,
-  template3: template3Background,
-  template4: template4Background,
-  template5: template5Background,
-  template6: template6Background,
+  template2: template1Background,
+  template3: template1Background,
+  template4: template1Background,
+  template5: template1Background,
+  template6: template1Background,
 };
 
 function isTemplateScreen(value: string | null): value is TemplateScreen {
   return value !== null && Object.prototype.hasOwnProperty.call(templateBackgrounds, value);
 }
 
-function loadSavedMenuBuilderState() {
-  const empty = {
-    selectedCategories: {} as Record<string, boolean>,
-    selectedDietByCategory: {} as Record<string, { veg: boolean; nonVeg: boolean }>,
-    menuItemsByCategory: {} as Record<string, MenuItem[]>,
-  };
-  try {
-    const saved = localStorage.getItem("menuBuilderState");
-    if (!saved) return empty;
-    const parsed: unknown = JSON.parse(saved);
-    if (typeof parsed !== "object" || parsed === null) return empty;
-    const value = parsed as Partial<typeof empty>;
-    return {
-      selectedCategories: value.selectedCategories ?? empty.selectedCategories,
-      selectedDietByCategory: value.selectedDietByCategory ?? empty.selectedDietByCategory,
-      menuItemsByCategory: value.menuItemsByCategory ?? empty.menuItemsByCategory,
-    };
-  } catch (error) {
-    console.error("Could not restore the saved menu builder data.", error);
-    return empty;
-  }
-}
-
-function dataUrlToFile(dataUrl: string, filename: string): File | null {
-  try {
-    const arr = dataUrl.split(",");
-    const mime = arr[0].match(/:(.*?);/)?.[1] || "image/png";
-    const bstr = atob(arr[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) {
-      u8arr[n] = bstr.charCodeAt(n);
-    }
-    return new File([u8arr], filename, { type: mime });
-  } catch {
-    return null;
-  }
-}
-
-function loadSavedMediaFiles(): MediaFiles {
-  const empty: MediaFiles = { logo: [], photos: [], videos: [], ads: [] };
-  try {
-    const savedLogo = localStorage.getItem("restaurantLogoUrl");
-    if (savedLogo) {
-      const logo = dataUrlToFile(savedLogo, "restaurant-logo.png");
-      if (logo) empty.logo = [logo];
-    }
-    const savedMedia = localStorage.getItem("roboworkz.restaurant-media.v1");
-    if (!savedMedia) return empty;
-    const parsed: unknown = JSON.parse(savedMedia);
-    if (typeof parsed !== "object" || parsed === null) return empty;
-    for (const key of ["photos", "videos", "ads"] as const) {
-      const entries = (parsed as Partial<Record<typeof key, Array<{ name: string; dataUrl: string }>>>)[key];
-      if (!Array.isArray(entries)) continue;
-      empty[key] = entries.flatMap((entry) => {
-        const file = dataUrlToFile(entry.dataUrl, entry.name);
-        return file ? [file] : [];
-      });
-    }
-  } catch (error) {
-    console.error("Could not restore restaurant media.", error);
-  }
-  return empty;
-}
-
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error(`Could not read ${file.name}.`));
-    reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}.`));
-    reader.readAsDataURL(file);
-  });
-}
+const emptyRestaurantConfig: RestaurantConfig = {
+  restaurantName: "",
+  tagline: "",
+  description: "",
+  highlight: "",
+};
 
 function App() {
-  const [screen, setScreen] = useState<"details" | "media" | "review" | "success" | "templates" | "template1" | "template2" | "template3" | "template4" | "template5" | "template6">("details");
-  const [templateAccessRequest, setTemplateAccessRequest] = useState<"back-to-templates" | "dashboard-control" | null>(null);
+  const [screen, setScreen] = useState<"auth" | TemplateScreen>("auth");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
+  const [templateAccessRequest, setTemplateAccessRequest] = useState<"dashboard-control" | null>(null);
   const [controlAccessToken, setControlAccessToken] = useState(0);
   const [templateAccessUser, setTemplateAccessUser] = useState("");
   const [templateAccessPassword, setTemplateAccessPassword] = useState("");
@@ -217,23 +154,10 @@ function App() {
   const [isDashboard, setIsDashboard] = useState(
     () => window.location.pathname.replace(/\/+$/, "") === "/dashboard",
   );
-  const [selectedTemplate, setSelectedTemplate] = useState<TemplateScreen>(() => {
-    const savedTemplate = localStorage.getItem("selectedRestaurantTemplate");
-    return isTemplateScreen(savedTemplate) ? savedTemplate : "template1";
-  });
-  const [isTemplateLoading, setIsTemplateLoading] = useState(false);
-  const [mediaFiles, setMediaFiles] = useState<MediaFiles>(loadSavedMediaFiles);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [restaurantConfig, setRestaurantConfig] = useState<RestaurantConfig>(() => {
-    try {
-      const saved = localStorage.getItem("restaurantConfig");
-      return saved
-        ? ({ ...{ restaurantName: "", tagline: "", description: "", highlight: "" }, ...JSON.parse(saved) } as RestaurantConfig)
-        : { restaurantName: "", tagline: "", description: "", highlight: "" };
-    } catch {
-      return { restaurantName: "", tagline: "", description: "", highlight: "" };
-    }
-  });
+  const [selectedTemplate, setSelectedTemplate] = useState<TemplateScreen>("template1");
+  const [ownerLogoUrl, setOwnerLogoUrl] = useState<string | null>(null);
+  const [activeMenuId, setActiveMenuId] = useState<string>("main-menu");
+  const [restaurantConfig, setRestaurantConfig] = useState<RestaurantConfig>(emptyRestaurantConfig);
   const isDarkTemplate = screen === "template3";
   const nameFontFamily = "'Bodoni Moda', Georgia, 'Times New Roman', serif";
   const nameFontWeight = restaurantConfig.nameFontStyle === "minimal" ? 500 : 700;
@@ -249,13 +173,12 @@ function App() {
     "--template-card-muted": "rgba(24, 33, 43, 0.62)",
     "--template-card-background": isDarkTemplate ? "#ffffff" : "rgba(255, 255, 255, 0.55)",
   } as CSSProperties;
-  const [initialMenuBuilderState] = useState(loadSavedMenuBuilderState);
-  const [selectedCategories, setSelectedCategories] = useState<Record<string, boolean>>(initialMenuBuilderState.selectedCategories);
+  const [selectedCategories, setSelectedCategories] = useState<Record<string, boolean>>({});
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [selectedDietByCategory, setSelectedDietByCategory] = useState<
     Record<string, { veg: boolean; nonVeg: boolean }>
-  >(initialMenuBuilderState.selectedDietByCategory);
-  const [menuItemsByCategory, setMenuItemsByCategory] = useState<Record<string, MenuItem[]>>(initialMenuBuilderState.menuItemsByCategory);
+  >({});
+  const [menuItemsByCategory, setMenuItemsByCategory] = useState<Record<string, MenuItem[]>>({});
   const [menuSections, setMenuSections] = useState<MenuSection[]>(defaultCategorySections);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [isCategorySearchOpen, setIsCategorySearchOpen] = useState(false);
@@ -269,9 +192,59 @@ function App() {
   const [saveMessage, setSaveMessage] = useState("");
   const categorySections = menuSections;
 
+  const hydrateFromOwnerAndMenus = async (owner: OwnerProfile): Promise<TemplateScreen> => {
+    const nextTemplate: TemplateScreen = isTemplateScreen(owner.selectedTemplate)
+      ? owner.selectedTemplate
+      : "template1";
+    setRestaurantConfig({
+      restaurantName: owner.restaurantName ?? "",
+      tagline: owner.tagline ?? "",
+      description: owner.description ?? "",
+      highlight: owner.highlight ?? "",
+      nameFontStyle: owner.nameFontStyle ?? "elegant",
+    });
+    setOwnerLogoUrl(owner.logoUrl ?? null);
+    setSelectedTemplate(nextTemplate);
+
+    try {
+      const { menus, activeMenuId: resolvedActiveId } = await apiGetMenus();
+      const activeMenu = menus.find((menu) => menu.id === resolvedActiveId) ?? menus[0];
+      if (activeMenu) {
+        setActiveMenuId(activeMenu.id);
+        setMenuSections(activeMenu.sections.length > 0 ? activeMenu.sections : defaultCategorySections);
+        setSelectedCategories(activeMenu.selectedCategories ?? {});
+        setSelectedDietByCategory(activeMenu.selectedDietByCategory ?? {});
+        setMenuItemsByCategory(activeMenu.itemsByCategory ?? {});
+      }
+    } catch (error) {
+      console.error("Could not load menus from MongoDB.", error);
+    }
+
+    return nextTemplate;
+  };
+
   useEffect(() => {
-    localStorage.setItem("restaurantConfig", JSON.stringify(restaurantConfig));
-  }, [restaurantConfig]);
+    let active = true;
+    void apiAuthMe()
+      .then(async ({ owner }) => {
+        if (!active) return;
+        const nextTemplate = await hydrateFromOwnerAndMenus(owner);
+        if (!active) return;
+        const onDashboardPath = window.location.pathname.replace(/\/+$/, "") === "/dashboard";
+        if (owner.menuSetupCompleted || onDashboardPath) {
+          openDashboard();
+        } else {
+          setWorkflowStage("builder");
+          setScreen(nextTemplate);
+        }
+      })
+      .catch(() => {
+        // No active session cookie or MongoDB unavailable; remain on auth screen.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const syncDashboardRoute = () => {
@@ -288,16 +261,47 @@ function App() {
     setIsDashboard(true);
   };
 
-  const navigateFromDashboard = (destination: string) => {
-    window.history.pushState({}, "", "/");
-    setIsDashboard(false);
+  const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const email = authEmail.trim().toLowerCase();
+    const password = authPassword;
 
-    if (destination === "template") {
-      setScreen("templates");
+    if (!email || !email.includes("@")) {
+      setAuthError("Enter a valid email ID.");
+      return;
+    }
+    if (!password) {
+      setAuthError("Enter your password.");
+      return;
+    }
+
+    setIsAuthSubmitting(true);
+    setAuthError("");
+    try {
+      if (authMode === "signup") {
+        const { owner } = await apiSignup({ email, password });
+        const nextTemplate = await hydrateFromOwnerAndMenus(owner);
+        setWorkflowStage("builder");
+        setScreen(nextTemplate);
+      } else {
+        const { owner } = await apiLogin({ email, password });
+        await hydrateFromOwnerAndMenus(owner);
+        openDashboard();
+      }
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Authentication failed.");
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 
-  const requestTemplateAccess = (request: "back-to-templates" | "dashboard-control") => {
+  const navigateFromDashboard = (_destination: string) => {
+    window.history.pushState({}, "", "/");
+    setIsDashboard(false);
+    setScreen(selectedTemplate);
+  };
+
+  const requestTemplateAccess = (request: "dashboard-control") => {
     setTemplateAccessUser("");
     setTemplateAccessPassword("");
     setTemplateAccessMessage("");
@@ -313,63 +317,37 @@ function App() {
     const request = templateAccessRequest;
     setTemplateAccessRequest(null);
     setTemplateAccessMessage("");
-    if (request === "back-to-templates") {
-      setScreen("templates");
-      setWorkflowStage("builder");
-    } else if (request === "dashboard-control") {
+    if (request === "dashboard-control") {
       setControlAccessToken((token) => token + 1);
     }
   };
 
-  const handleTemplateSelect = (template: TemplateScreen) => {
-    if (isTemplateLoading) return;
-    setIsTemplateLoading(true);
-    window.setTimeout(() => {
-      localStorage.setItem("selectedRestaurantTemplate", template);
-      setSelectedTemplate(template);
-      setScreen(template);
-      setWorkflowStage("builder");
-      setIsTemplateLoading(false);
-    }, 1200);
-  };
-
-  const handleSetupMediaChange = (media: MediaFiles) => {
-    setMediaFiles(media);
-    void Promise.all([
-      Promise.all(media.photos.map(async (file) => ({ name: file.name, type: file.type, dataUrl: await fileToDataUrl(file) }))),
-      Promise.all(media.videos.map(async (file) => ({ name: file.name, type: file.type, dataUrl: await fileToDataUrl(file) }))),
-      Promise.all(media.ads.map(async (file) => ({ name: file.name, type: file.type, dataUrl: await fileToDataUrl(file) }))),
-    ]).then(([photos, videos, ads]) => {
-      localStorage.setItem("roboworkz.restaurant-media.v1", JSON.stringify({ photos, videos, ads }));
-    }).catch((error: unknown) => {
-      console.error("Could not save restaurant media in browser storage.", error);
-    });
-  };
-
-  const persistMenu = (): boolean => {
-    const payload = {
-      restaurantConfig,
-      selectedCategories,
-      selectedDietByCategory,
-      menuItemsByCategory,
-    };
+  const persistMenu = async (): Promise<boolean> => {
     try {
-      localStorage.setItem("menuBuilderState", JSON.stringify(payload));
+      await apiSaveMenu(activeMenuId, {
+        name: restaurantConfig.restaurantName ? `${restaurantConfig.restaurantName} Menu` : "Main Menu",
+        templateId: selectedTemplate,
+        sections: menuSections,
+        selectedCategories,
+        selectedDietByCategory,
+        itemsByCategory: menuItemsByCategory,
+        setActive: true,
+      });
     } catch (error) {
       console.error("Could not save the initialization menu.", error);
-      setSaveMessage("Could not save the menu. Browser storage may be full.");
+      setSaveMessage(error instanceof Error ? error.message : "Could not save menu to MongoDB.");
       return false;
     }
     setSaveMessage("Menu saved");
     return true;
   };
 
-  const handleMenuConfirm = () => {
+  const handleMenuConfirm = async () => {
     if (!Object.values(menuItemsByCategory).some((items) => items.length > 0)) {
       setSaveMessage("Add at least one menu item before confirming");
       return;
     }
-    if (!persistMenu()) return;
+    if (!(await persistMenu())) return;
     setWorkflowStage("preview");
   };
 
@@ -413,38 +391,37 @@ function App() {
       <style>{globalStyles}</style>
 
       {/*
-        HMI Canvas — up to 1024 × 600 px, fitted to the browser viewport.
+        Full-screen HMI Canvas
       */}
       <div
         style={{
           width: "100vw",
           height: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
+          position: "relative",
           background: "#0a0a0a",
           overflow: "hidden",
         }}
       >
         <div
           style={{
-            width: "min(1024px, 100vw)",
-            height: "min(600px, 100vh)",
+            width: "100%",
+            height: "100%",
             position: "relative",
             overflow: "hidden",
-            flexShrink: 0,
           }}
         >
           {isDashboard ? (
             <Dashboard
               config={restaurantConfig}
-              logoFile={mediaFiles.logo[0] ?? null}
-              logoUrl={localStorage.getItem("restaurantLogoUrl")}
+              logoFile={null}
+              logoUrl={ownerLogoUrl}
               onConfigChange={(updates) => setRestaurantConfig((current) => ({ ...current, ...updates }))}
               defaultMenu={defaultMenu}
               menuTemplates={availableTemplates}
               onActiveMenuChange={(menu, baseTemplate) => {
+                setActiveMenuId(menu.id);
                 setSelectedTemplate(baseTemplate);
+                setScreen(baseTemplate);
                 setMenuSections(menu.sections);
                 setSelectedCategories(menu.selectedCategories);
                 setSelectedDietByCategory(menu.selectedDietByCategory);
@@ -462,309 +439,221 @@ function App() {
                 navigateFromDashboard(destination);
               }}
               onLogout={() => {
+                void apiLogout().catch(() => {});
                 window.history.pushState({}, "", "/");
                 setIsDashboard(false);
-                setScreen("details");
+                setAuthPassword("");
+                setAuthError("");
+                setRestaurantConfig(emptyRestaurantConfig);
+                setOwnerLogoUrl(null);
+                setActiveMenuId("main-menu");
+                setMenuSections(defaultCategorySections);
+                setSelectedCategories({});
+                setSelectedDietByCategory({});
+                setMenuItemsByCategory({});
+                setScreen("auth");
+                setSelectedTemplate("template1");
+                setWorkflowStage("builder");
               }}
             />
-          ) : screen === "details" ? (
+          ) : screen === "auth" ? (
             <BeamsBackground>
               <div
                 style={{
-                  width: "1024px",
-                  height: "600px",
+                  width: "100%",
+                  height: "100%",
                   display: "grid",
                   placeItems: "center",
                   padding: "24px",
-                  overflow: "hidden",
+                  overflowY: "auto",
                 }}
               >
-                <div
+                <form
+                  onSubmit={handleAuthSubmit}
                   style={{
                     width: "100%",
-                    maxWidth: "560px",
-                    padding: "28px 30px 22px",
-                    border: "1px solid rgba(255, 255, 255, 0.55)",
-                    borderRadius: "28px",
-                    background: "rgba(255, 255, 255, 0.14)",
+                    maxWidth: "440px",
+                    padding: "24px 26px 22px",
+                    border: "1px solid rgba(255, 255, 255, 0.45)",
+                    borderRadius: "24px",
+                    background: "rgba(255, 255, 255, 0.13)",
                     backdropFilter: "blur(18px) saturate(135%)",
                     WebkitBackdropFilter: "blur(18px) saturate(135%)",
-                    boxShadow: "0 20px 60px rgba(25, 25, 25, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7)",
+                    boxShadow: "0 20px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.65)",
                     color: "#ffffff",
                   }}
                 >
-                  <div style={{ marginBottom: "20px" }}>
-                    <h1 style={{ margin: 0, fontSize: "34px", lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em", color: "#ffffff" }}>
-                      Restaurant details
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "6px",
+                      padding: "4px",
+                      borderRadius: "12px",
+                      background: "rgba(255, 255, 255, 0.12)",
+                      border: "1px solid rgba(255, 255, 255, 0.22)",
+                      marginBottom: "18px",
+                    }}
+                  >
+                    {(["login", "signup"] as const).map((mode) => {
+                      const active = authMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => {
+                            setAuthMode(mode);
+                            setAuthError("");
+                          }}
+                          style={{
+                            minHeight: "36px",
+                            border: 0,
+                            borderRadius: "9px",
+                            background: active ? "#ffffff" : "transparent",
+                            color: active ? "#111827" : "#ffffff",
+                            font: "inherit",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                            letterSpacing: "0.06em",
+                            textTransform: "uppercase",
+                            cursor: "pointer",
+                            transition: "all 0.18s ease",
+                          }}
+                        >
+                          {mode === "login" ? "Login" : "Sign Up"}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ marginBottom: "16px" }}>
+                    <h1 style={{ margin: 0, fontSize: "26px", lineHeight: 1.05, fontWeight: 700, letterSpacing: "-0.03em", color: "#ffffff" }}>
+                      {authMode === "login" ? "Operator Login" : "Create Account"}
                     </h1>
+                    <p style={{ margin: "5px 0 0", fontSize: "12px", color: "rgba(255, 255, 255, 0.72)" }}>
+                      {authMode === "login"
+                        ? "Sign in to open the menu builder."
+                        : "Enter your account and restaurant details to continue."}
+                    </p>
                   </div>
 
-                  <div style={{ display: "grid", gap: "16px" }}>
-                    <label style={{ display: "grid", gap: "7px", fontSize: "12px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.04em" }}>
-                      <span>Restaurant Name <span style={{ color: "#ef4444" }}>*</span></span>
+                  <div style={{ display: "grid", gap: "12px" }}>
+                    <label style={{ display: "grid", gap: "5px", fontSize: "11px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.05em" }}>
+                      <span>EMAIL ID <span style={{ color: "#ef4444" }}>*</span></span>
                       <input
-                        value={restaurantConfig.restaurantName}
-                        onChange={(event) => setRestaurantConfig((current) => ({ ...current, restaurantName: event.target.value }))}
-                        required
-                        placeholder="Spice Garden"
+                        type="email"
+                        autoComplete="email"
+                        value={authEmail}
+                        onChange={(event) => {
+                          setAuthEmail(event.target.value);
+                          setAuthError("");
+                        }}
+                        placeholder="owner@canteen.com"
                         style={{
                           width: "100%",
-                          minHeight: "42px",
-                          padding: "0 14px",
+                          minHeight: "38px",
+                          padding: "0 12px",
                           border: "1px solid rgba(255,255,255,0.34)",
-                          borderRadius: "12px",
-                          background: "rgba(255, 255, 255, 0.72)",
+                          borderRadius: "10px",
+                          background: "rgba(255, 255, 255, 0.85)",
                           color: "#111827",
                           font: "inherit",
-                          fontSize: "14px",
+                          fontSize: "13px",
                           outline: "none",
                         }}
                       />
                     </label>
 
-                    <label style={{ display: "grid", gap: "7px", fontSize: "12px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.04em" }}>
-                      <span>Tagline <span style={{ color: "#ef4444" }}>*</span></span>
+                    <label style={{ display: "grid", gap: "5px", fontSize: "11px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.05em" }}>
+                      <span>PASSWORD <span style={{ color: "#ef4444" }}>*</span></span>
                       <input
-                        value={restaurantConfig.tagline}
-                        onChange={(event) => setRestaurantConfig((current) => ({ ...current, tagline: event.target.value }))}
-                        required
-                        placeholder="Freshly cooked every day"
-                        style={{
-                          width: "100%",
-                          minHeight: "42px",
-                          padding: "0 14px",
-                          border: "1px solid rgba(255,255,255,0.34)",
-                          borderRadius: "12px",
-                          background: "rgba(255, 255, 255, 0.72)",
-                          color: "#111827",
-                          font: "inherit",
-                          fontSize: "14px",
-                          outline: "none",
+                        type="password"
+                        autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                        value={authPassword}
+                        onChange={(event) => {
+                          setAuthPassword(event.target.value);
+                          setAuthError("");
                         }}
-                      />
-                    </label>
-
-                    <label style={{ display: "grid", gap: "7px", fontSize: "12px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.04em" }}>
-                      About the Restaurant
-                      <textarea
-                        value={restaurantConfig.description}
-                        onChange={(event) => setRestaurantConfig((current) => ({ ...current, description: event.target.value }))}
-                        placeholder="A cozy place serving handcrafted favorites and memorable dining experiences."
-                        rows={3}
+                        placeholder={authMode === "login" ? "Enter password" : "Create a password"}
                         style={{
                           width: "100%",
-                          padding: "12px 14px",
+                          minHeight: "38px",
+                          padding: "0 12px",
                           border: "1px solid rgba(255,255,255,0.34)",
-                          borderRadius: "12px",
-                          background: "rgba(255, 255, 255, 0.72)",
+                          borderRadius: "10px",
+                          background: "rgba(255, 255, 255, 0.85)",
                           color: "#111827",
                           font: "inherit",
-                          fontSize: "14px",
-                          resize: "none",
-                          outline: "none",
-                        }}
-                      />
-                    </label>
-
-                    <label style={{ display: "grid", gap: "7px", fontSize: "12px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.04em" }}>
-                      Restaurant Highlight
-                      <input
-                        value={restaurantConfig.highlight}
-                        onChange={(event) => setRestaurantConfig((current) => ({ ...current, highlight: event.target.value }))}
-                        placeholder="Authentic Indian Cuisine"
-                        style={{
-                          width: "100%",
-                          minHeight: "42px",
-                          padding: "0 14px",
-                          border: "1px solid rgba(255,255,255,0.34)",
-                          borderRadius: "12px",
-                          background: "rgba(255, 255, 255, 0.72)",
-                          color: "#111827",
-                          font: "inherit",
-                          fontSize: "14px",
+                          fontSize: "13px",
                           outline: "none",
                         }}
                       />
                     </label>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "24px" }}>
+                  {authError && (
+                    <p role="alert" style={{ margin: "10px 0 0", fontSize: "12px", fontWeight: 700, color: "#fca5a5" }}>
+                      {authError}
+                    </p>
+                  )}
+
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "18px" }}>
                     <button
-                      type="button"
-                      disabled={!restaurantConfig.restaurantName.trim() || !restaurantConfig.tagline.trim()}
-                      onClick={() => {
-                        if (!restaurantConfig.restaurantName.trim() || !restaurantConfig.tagline.trim() || isTemplateLoading) {
-                          return;
-                        }
-                        setIsTemplateLoading(true);
-                        window.setTimeout(() => {
-                          setScreen("media");
-                          setIsTemplateLoading(false);
-                        }, 1200);
-                      }}
+                      type="submit"
+                      disabled={isAuthSubmitting}
                       style={{
-                        minHeight: "42px",
+                        width: "100%",
+                        minHeight: "40px",
                         padding: "0 18px",
                         border: 0,
-                        borderRadius: "12px",
+                        borderRadius: "11px",
                         background: "#ffffff",
                         color: "#111827",
                         font: "inherit",
                         fontSize: "13px",
                         fontWeight: 800,
                         letterSpacing: "0.06em",
-                        cursor: Boolean(restaurantConfig.restaurantName.trim() && restaurantConfig.tagline.trim()) ? "pointer" : "not-allowed",
-                        opacity: Boolean(restaurantConfig.restaurantName.trim() && restaurantConfig.tagline.trim()) ? 1 : 0.4,
-                        transition: "opacity 0.2s ease, transform 0.1s ease",
+                        cursor: isAuthSubmitting ? "wait" : "pointer",
+                        opacity: isAuthSubmitting ? 0.75 : 1,
                       }}
                     >
-                      CONTINUE
+                      {isAuthSubmitting
+                        ? authMode === "login"
+                          ? "LOGGING IN..."
+                          : "SIGNING UP..."
+                        : authMode === "login"
+                          ? "LOGIN"
+                          : "SIGN UP"}
                     </button>
                   </div>
-                </div>
+                </form>
               </div>
             </BeamsBackground>
-          ) : screen === "media" ? (
-            <BeamsBackground>
-              <div
-                style={{
-                  width: "1024px",
-                  height: "600px",
-                  display: "grid",
-                  placeItems: "center",
-                  padding: "24px",
-                  overflow: "hidden",
-                }}
-              >
-                <RestaurantMediaUpload
-                  mediaFiles={mediaFiles}
-                  onMediaChange={handleSetupMediaChange}
-                  isLoading={isTemplateLoading}
-                  onContinue={() => {
-                    if (isTemplateLoading) return;
-                    setIsTemplateLoading(true);
-                    window.setTimeout(() => {
-                      setScreen("review");
-                      setIsTemplateLoading(false);
-                    }, 1200);
-                  }}
-                  onSkip={() => {
-                    if (isTemplateLoading) return;
-                    setIsTemplateLoading(true);
-                    window.setTimeout(() => {
-                      setScreen("review");
-                      setIsTemplateLoading(false);
-                    }, 1200);
-                  }}
-                />
-              </div>
-            </BeamsBackground>
-          ) : screen === "review" ? (
-            <BeamsBackground>
-              <div
-                style={{
-                  width: "1024px",
-                  height: "600px",
-                  display: "grid",
-                  placeItems: "center",
-                  padding: "24px",
-                  overflow: "hidden",
-                }}
-              >
-                <RestaurantReview
-                  restaurantName={restaurantConfig.restaurantName}
-                  tagline={restaurantConfig.tagline}
-                  description={restaurantConfig.description}
-                  highlight={restaurantConfig.highlight}
-                  mediaFiles={mediaFiles}
-                  onEditDetails={() => setScreen("details")}
-                  onConfirmSubmit={() => {
-                    if (isSubmitting) return;
-                    setIsSubmitting(true);
-                    window.setTimeout(() => {
-                      setIsSubmitting(false);
-                      setScreen("success");
-                    }, 1500);
-                  }}
-                  isSubmitting={isSubmitting}
-                />
-              </div>
-            </BeamsBackground>
-          ) : screen === "success" ? (
-            <BeamsBackground>
-              <div
-                style={{
-                  width: "1024px",
-                  height: "600px",
-                  display: "grid",
-                  placeItems: "center",
-                  padding: "24px",
-                  overflow: "hidden",
-                }}
-              >
-                <RestaurantSuccess
-                  onContinue={() => {
-                    setIsTemplateLoading(true);
-                    window.setTimeout(() => {
-                      setScreen("templates");
-                      setIsTemplateLoading(false);
-                    }, 1200);
-                  }}
-                />
-              </div>
-            </BeamsBackground>
-          ) : (screen === "template1" || screen === "template2" || screen === "template3" || screen === "template4" || screen === "template5" || screen === "template6") ? (
+          ) : (
             <div
               style={{
-                width: "1024px",
-                height: "600px",
+                width: "100%",
+                height: "100%",
                 position: "relative",
-                backgroundImage: `url(${screen === "template1" ? template1Background : screen === "template2" ? template2Background : screen === "template3" ? template3Background : screen === "template4" ? template4Background : screen === "template5" ? template5Background : template6Background})`,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "18px 40px",
+                gap: "10px",
+                backgroundImage: `url(${templateBackgrounds[screen]})`,
                 backgroundPosition: "center",
                 backgroundRepeat: "no-repeat",
                 backgroundSize: "cover",
                 ...templateVars,
               }}
             >
-              {!configurationTarget && (workflowStage === "builder" || workflowStage === "sent") && (
-                <button
-                  type="button"
-                  aria-label="Back to templates"
-                  onClick={() => {
-                    requestTemplateAccess("back-to-templates");
-                  }}
-                  style={{
-                    position: "absolute",
-                    top: "20px",
-                    left: "20px",
-                    zIndex: 30,
-                    width: "40px",
-                    height: "40px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    border: "none",
-                    borderRadius: "9999px",
-                    background: "rgba(255, 255, 255, 0.9)",
-                    color: "#111827",
-                    cursor: "pointer",
-                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
-                  }}
-                >
-                  <ArrowLeft size={20} />
-                </button>
-              )}
-
-              {(screen === "template1" || screen === "template2" || screen === "template3" || screen === "template4" || screen === "template5" || screen === "template6") && !configurationTarget && workflowStage === "builder" && (
+              {!configurationTarget && workflowStage === "builder" && (
                 <>
                   {(restaurantConfig.restaurantName || restaurantConfig.tagline) && (
                     <div
                       style={{
-                        position: "absolute",
-                        top: "12px",
-                        left: 0,
-                        right: 0,
-                        zIndex: 12,
+                        flexShrink: 0,
                         pointerEvents: "none",
                         display: "flex",
                         flexDirection: "column",
@@ -772,13 +661,12 @@ function App() {
                         justifyContent: "center",
                         textAlign: "center",
                         gap: "2px",
-                        padding: "5px 16px 7px",
+                        padding: "5px 18px 7px",
                         width: "fit-content",
-                        maxWidth: "calc(100% - 64px)",
-                        margin: "0 auto",
+                        maxWidth: "min(1120px, 84vw)",
                         borderRadius: "11px",
-                        background: "rgba(255, 255, 255, 0.18)",
-                        border: "1px solid rgba(255, 255, 255, 0.28)",
+                        background: "rgba(255, 255, 255, 0.24)",
+                        border: "1px solid rgba(255, 255, 255, 0.34)",
                         backdropFilter: "blur(12px) saturate(120%)",
                         WebkitBackdropFilter: "blur(12px) saturate(120%)",
                         boxShadow: "0 8px 24px rgba(0, 0, 0, 0.12)",
@@ -789,10 +677,10 @@ function App() {
                           style={{
                             color: "var(--template-text)",
                             fontFamily: nameFontFamily,
-                            fontSize: "36px",
+                            fontSize: "30px",
                             fontWeight: nameFontWeight,
                             fontStyle: nameFontStyle,
-                            lineHeight: 1,
+                            lineHeight: 1.05,
                             letterSpacing: "0.06em",
                             textShadow: "0 4px 18px rgba(0,0,0,0.2)",
                           }}
@@ -805,7 +693,7 @@ function App() {
                           style={{
                             color: "var(--template-muted)",
                             fontFamily: "'Cormorant Garamond', Georgia, 'Times New Roman', serif",
-                            fontSize: "13px",
+                            fontSize: "12px",
                             fontWeight: 400,
                             lineHeight: 1.2,
                             letterSpacing: "0.12em",
@@ -820,16 +708,14 @@ function App() {
 
                   <div
                     style={{
-                      position: "absolute",
-                      top: "92px",
-                      right: "42px",
-                      bottom: "28px",
-                      left: "42px",
-                      padding: "30px 34px",
+                      width: "min(1120px, 84vw)",
+                      height: "min(680px, calc(100vh - 110px))",
+                      minHeight: 0,
+                      padding: "26px 30px",
                       display: "flex",
                       flexDirection: "column",
                       border: "1px solid rgba(255, 255, 255, 0.55)",
-                      borderRadius: "28px",
+                      borderRadius: "26px",
                       background: "var(--template-panel)",
                       backdropFilter: "blur(18px) saturate(135%)",
                       WebkitBackdropFilter: "blur(18px) saturate(135%)",
@@ -841,7 +727,7 @@ function App() {
                       <p
                         style={{
                           margin: 0,
-                          fontSize: "12px",
+                          fontSize: "11px",
                           fontWeight: 700,
                           letterSpacing: "0.18em",
                           textTransform: "uppercase",
@@ -852,9 +738,9 @@ function App() {
                       </p>
                       <h1
                         style={{
-                          margin: "5px 0 0",
-                          fontSize: "34px",
-                          lineHeight: 1,
+                          margin: "4px 0 0",
+                          fontSize: "30px",
+                          lineHeight: 1.05,
                           fontWeight: 700,
                           letterSpacing: "-0.04em",
                           color: "var(--template-text)",
@@ -971,7 +857,7 @@ function App() {
                                   <GlassCard
                                     compact
                                     key={category}
-                                    className="h-[104px] w-full"
+                                    className="h-[96px] w-full"
                                     onMouseEnter={() => setHoveredCategory(category)}
                                     onMouseLeave={() => setHoveredCategory(null)}
                                     onClick={() => {
@@ -980,8 +866,8 @@ function App() {
                                       }
                                     }}
                                     style={{
-                                      minHeight: "104px",
-                                      padding: isDarkTemplate ? 0 : "17px 22px 17px 28px",
+                                      minHeight: "96px",
+                                      padding: isDarkTemplate ? 0 : "15px 20px 15px 24px",
                                       display: "flex",
                                       flexDirection: "column",
                                       justifyContent: "space-between",
@@ -990,7 +876,7 @@ function App() {
                                         : isCategorySelected || hoveredCategory === category
                                           ? "2px solid var(--template-border)"
                                           : "1px solid var(--template-border)",
-                                      borderRadius: "16px",
+                                      borderRadius: "15px",
                                       background: isDarkTemplate
                                         ? "transparent"
                                         : isCategorySelected
@@ -1000,14 +886,14 @@ function App() {
                                       WebkitBackdropFilter: "blur(10px)",
                                       boxShadow: "0 8px 24px rgba(40, 50, 35, 0.1)",
                                       ...({
-                                        "--template-card-content-padding": isDarkTemplate ? "20px 24px" : "0px",
+                                        "--template-card-content-padding": isDarkTemplate ? "18px 22px" : "0px",
                                       } as CSSProperties),
                                     }}
                                   >
                                     <span
                                       style={{
                                         color: "var(--template-card-text)",
-                                        fontSize: "18px",
+                                        fontSize: "17px",
                                         fontWeight: 900,
                                       }}
                                     >
@@ -1084,14 +970,18 @@ function App() {
                           )}
                           <button
                             type="button"
-                            onClick={persistMenu}
+                            onClick={() => {
+                              void persistMenu();
+                            }}
                             style={{ minHeight: "40px", padding: "0 16px", border: "1px solid var(--template-border)", borderRadius: "10px", background: "var(--template-surface)", color: "var(--template-text)", font: "inherit", fontSize: "12px", fontWeight: 800, cursor: "pointer" }}
                           >
                             SAVE
                           </button>
                           <button
                             type="button"
-                            onClick={handleMenuConfirm}
+                            onClick={() => {
+                              void handleMenuConfirm();
+                            }}
                             style={{ minHeight: "40px", padding: "0 16px", border: 0, borderRadius: "10px", background: "var(--template-text)", color: isDarkTemplate ? "#18212b" : "#ffffff", font: "inherit", fontSize: "12px", fontWeight: 800, cursor: "pointer" }}
                           >
                             CONFIRM
@@ -1117,6 +1007,14 @@ function App() {
                   }
                   onClose={() => setConfigurationTarget(null)}
                   isDark={isDarkTemplate}
+                  style={{
+                    position: "relative",
+                    inset: "auto",
+                    width: "min(1120px, 84vw)",
+                    height: "min(700px, calc(100vh - 84px))",
+                    padding: "26px 30px",
+                    borderRadius: "26px",
+                  }}
                   onConfirm={() => {
                     const { categoryName, foodType } = configurationTarget;
                     setSelectedCategories((current) => ({ ...current, [categoryName]: true }));
@@ -1135,7 +1033,7 @@ function App() {
                 />
               )}
 
-              {(screen === "template1" || screen === "template2" || screen === "template3" || screen === "template4" || screen === "template5" || screen === "template6") && !configurationTarget && workflowStage !== "builder" && (
+              {!configurationTarget && workflowStage !== "builder" && (
                 <MenuPreview
                   sections={categorySections}
                   itemsByCategory={menuItemsByCategory}
@@ -1143,52 +1041,35 @@ function App() {
                   tagline={restaurantConfig.tagline ?? ""}
                   sent={workflowStage === "sent"}
                   isDark={isDarkTemplate}
+                  style={{
+                    position: "relative",
+                    inset: "auto",
+                    width: "min(1120px, 84vw)",
+                    height: "min(700px, calc(100vh - 84px))",
+                    padding: "26px 30px",
+                    borderRadius: "26px",
+                  }}
                   onDashboard={() => {
-                    if (persistMenu()) openDashboard();
+                    void persistMenu().then(async (saved) => {
+                      if (!saved) return;
+                      await apiUpdateProfile({ menuSetupCompleted: true }).catch(() => {});
+                      openDashboard();
+                    });
                   }}
                   onEdit={() => {
                     setWorkflowStage("builder");
                     setSaveMessage("");
                   }}
                   onSend={() => {
-                    if (persistMenu()) setWorkflowStage("sent");
+                    void persistMenu().then(async (saved) => {
+                      if (!saved) return;
+                      await apiUpdateProfile({ menuSetupCompleted: true }).catch(() => {});
+                      setWorkflowStage("sent");
+                    });
                   }}
                 />
               )}
             </div>
-          ) : (
-            <BeamsBackground>
-              <div
-                style={{
-                  width: "1024px",
-                  height: "600px",
-                  overflowY: "hidden",
-                  overflowX: "hidden",
-                  scrollbarWidth: "none",
-                }}
-              >
-                <AppleCardCarousel
-                  onTemplate3Select={() => {
-                    handleTemplateSelect("template3");
-                  }}
-                  onTemplate1Select={() => {
-                    handleTemplateSelect("template1");
-                  }}
-                  onTemplate2Select={() => {
-                    handleTemplateSelect("template2");
-                  }}
-                  onTemplate4Select={() => {
-                    handleTemplateSelect("template4");
-                  }}
-                  onTemplate5Select={() => {
-                    handleTemplateSelect("template5");
-                  }}
-                  onTemplate6Select={() => {
-                    handleTemplateSelect("template6");
-                  }}
-                />
-              </div>
-            </BeamsBackground>
           )}
         </div>
         {templateAccessRequest && (
@@ -1227,9 +1108,7 @@ function App() {
               <div>
                 <h2 id="template-access-title" style={{ margin: 0, fontSize: "18px", fontWeight: 800 }}>Operator authorization</h2>
                 <p style={{ margin: "6px 0 0", color: "rgba(255,255,255,0.7)", fontSize: "11px" }}>
-                  {templateAccessRequest === "dashboard-control"
-                    ? "Enter the demo operator credentials to access robot control."
-                    : "Enter the demo operator credentials to access menu and template settings."}
+                  Enter the demo operator credentials to access robot control.
                 </p>
               </div>
               <label style={{ display: "grid", gap: "5px", fontSize: "11px", fontWeight: 700 }}>
@@ -1250,23 +1129,6 @@ function App() {
           </div>
         )}
       </div>
-      {isTemplateLoading && (
-        <div
-          role="status"
-          aria-label="Loading selected template"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            display: "grid",
-            placeItems: "center",
-            background: "rgba(0, 0, 0, 0.32)",
-            pointerEvents: "auto",
-          }}
-        >
-          <UniqueLoading variant="morph" size="lg" />
-        </div>
-      )}
     </>
   );
 }

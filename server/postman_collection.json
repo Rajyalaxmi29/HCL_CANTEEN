@@ -1,0 +1,82 @@
+{
+  "info": {
+    "name": "Smart Canteen Phase 2 API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1" },
+    { "key": "itemId", "value": "" },
+    { "key": "orderId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Items - List",
+      "request": { "method": "GET", "url": "{{baseUrl}}/items" }
+    },
+    {
+      "name": "Items - Create",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Veg Biryani\",\n  \"price\": 120,\n  \"stock\": 10\n}" },
+        "url": "{{baseUrl}}/items"
+      }
+    },
+    {
+      "name": "Items - Update Price or Stock",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"price\": 12\n}" },
+        "url": "{{baseUrl}}/items/{{itemId}}"
+      }
+    },
+    {
+      "name": "Items - Soft Delete",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/items/{{itemId}}" }
+    },
+    {
+      "name": "Orders - List",
+      "request": { "method": "GET", "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "Orders - Place Order",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "order-retry-key-1" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"items\": [\n    { \"name\": \"Veg Biryani\", \"qty\": 2 },\n    { \"name\": \"Masala Dosa\", \"qty\": 2 },\n    { \"name\": \"Tea\", \"qty\": 4 }\n  ],\n  \"couponCode\": \"HCL10\"\n}"
+        },
+        "url": "{{baseUrl}}/orders"
+      }
+    },
+    {
+      "name": "Orders - Cancel Order",
+      "request": { "method": "PATCH", "url": "{{baseUrl}}/orders/{{orderId}}/cancel" }
+    },
+    {
+      "name": "Reports - Sales Aggregation",
+      "request": { "method": "GET", "url": "{{baseUrl}}/reports/sales" }
+    },
+    {
+      "name": "Audit Logs",
+      "request": { "method": "GET", "url": "{{baseUrl}}/auditlogs" }
+    },
+    {
+      "name": "Migration - Import LocalStorage JSON",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"menu\": [\n    { \"id\": \"F101\", \"name\": \"Veg Biryani\", \"price\": 120, \"initialStock\": 10, \"stock\": 10 }\n  ],\n  \"orders\": []\n}"
+        },
+        "url": "{{baseUrl}}/import"
+      }
+    }
+  ]
+}

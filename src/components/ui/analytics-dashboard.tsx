@@ -7,18 +7,12 @@ import {
   TrendingUp,
   UtensilsCrossed,
   Search,
-  ArrowUpRight,
-  PieChart,
-  BarChart3,
-  CheckCircle2,
-  AlertCircle,
-  Clock,
-  ChevronDown,
+  Receipt,
   Info,
 } from "lucide-react";
 import type { DashboardData, DashboardOrder, OrderStatus } from "@/lib/dashboard-data";
 import { formatMoney, orderTotal } from "@/lib/dashboard-data";
-import { orderStatusBadgeStyle } from "@/lib/order-status-style";
+import { OrdersKanban } from "./orders-kanban";
 
 export type DatePeriod = "Today" | "This Week" | "This Month" | "This Year" | "Custom";
 export type AnalyticsTab = "revenue" | "orders" | "dishes" | "trends";
@@ -27,6 +21,8 @@ type DishSort = "quantity" | "revenue";
 
 interface AnalyticsDashboardProps {
   data: DashboardData;
+  setData: React.Dispatch<React.SetStateAction<DashboardData>>;
+  onViewBill: (order: DashboardOrder) => void;
   foreground: string;
   muted: string;
   border: string;
@@ -34,7 +30,7 @@ interface AnalyticsDashboardProps {
   tileSurface?: string;
   surface: string;
   isDark: boolean;
-  onNavigateOrders: () => void;
+  onNavigateOrders?: () => void;
   showDashboardSuccess: (title: string, message: string) => void;
 }
 
@@ -90,7 +86,7 @@ function endOfDay(d: Date): Date {
   return r;
 }
 
-interface AnalyticsBarBucket {
+export interface AnalyticsBarBucket {
   id: string;
   label: string;
   fullDate: string;
@@ -111,7 +107,7 @@ function formatRupeeTick(value: number): string {
   return `₹${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value)}`;
 }
 
-function AnalyticsBarChart({
+export function AnalyticsBarChart({
   buckets,
   metric,
   maxRevenue,
@@ -271,6 +267,8 @@ function AnalyticsBarChart({
 
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   data,
+  setData,
+  onViewBill,
   foreground,
   muted,
   border,
@@ -278,7 +276,6 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   tileSurface,
   surface,
   isDark,
-  onNavigateOrders,
   showDashboardSuccess,
 }) => {
   // Navigation & filter state
@@ -377,33 +374,6 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   const grossSales = useMemo(() => billableOrders.reduce((sum, o) => sum + orderTotal(o), 0), [billableOrders]);
   const completedRevenue = useMemo(() => completedOrders.reduce((sum, o) => sum + orderTotal(o), 0), [completedOrders]);
   const cancelledValue = useMemo(() => cancelledOrders.reduce((sum, o) => sum + orderTotal(o), 0), [cancelledOrders]);
-  const averageOrderValue = useMemo(() => (billableOrders.length > 0 ? grossSales / billableOrders.length : 0), [billableOrders, grossSales]);
-
-  // 4. Dining vs Takeaway vs Delivery breakdown
-  const dineInOrders = useMemo(() => {
-    const tableSet = new Set(data.tables.map((t) => t.id));
-    return billableOrders.filter((o) => tableSet.has(o.tableId));
-  }, [data.tables, billableOrders]);
-  const dineInRevenue = useMemo(() => dineInOrders.reduce((sum, o) => sum + orderTotal(o), 0), [dineInOrders]);
-
-  // 5. Table Summaries
-  const tableSummaries = useMemo(() => {
-    return data.tables
-      .map((table) => {
-        const orders = periodOrders.filter((o) => o.tableId === table.id);
-        const billable = orders.filter((o) => o.status !== "Cancelled");
-        const totalAmount = billable.reduce((sum, o) => sum + orderTotal(o), 0);
-        return {
-          tableId: table.id,
-          orderCount: orders.length,
-          totalAmount,
-          completedCount: orders.filter((o) => o.status === "Completed").length,
-          cancelledCount: orders.filter((o) => o.status === "Cancelled").length,
-        };
-      })
-      .filter((t) => t.orderCount > 0)
-      .sort((a, b) => b.totalAmount - a.totalAmount || b.orderCount - a.orderCount);
-  }, [data.tables, periodOrders]);
 
   // 6. Dishes & Categories
   const { dishes, categories, bestSellerQuantity, bestSellerRevenue } = useMemo(() => {
@@ -576,11 +546,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
   // CSV Export handler
   const handleExportCSV = () => {
-    const headers = ["Order ID", "Date", "Table ID", "Items", "Bill Amount (INR)", "Status"];
+    const headers = ["Order ID", "Date", "Items", "Bill Amount (INR)", "Status"];
     const rows = periodOrders.map((o) => [
       o.id,
       new Date(o.createdAt).toLocaleString("en-IN"),
-      o.tableId,
       o.items.map((i) => `${i.name} x${i.quantity}`).join("; "),
       orderTotal(o).toFixed(2),
       o.status,
@@ -592,10 +561,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `roboworkz-analytics-${datePeriod.toLowerCase().replaceAll(" ", "-")}.csv`;
+    link.download = `canteen-sales-${datePeriod.toLowerCase().replaceAll(" ", "-")}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    showDashboardSuccess("Analytics Exported", `Saved ${periodOrders.length} records to CSV.`);
+    showDashboardSuccess("Sales Exported", `Saved ${periodOrders.length} records to CSV.`);
   };
 
   const primaryText = foreground;
@@ -637,10 +606,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               color: primaryText,
             }}
           >
-            Analytics
+            Sales
           </h1>
           <p style={{ margin: "2px 0 0", fontSize: "10px", color: secondaryText, fontWeight: 600 }}>
-            Performance insights, revenue metrics, and operational trends
+            Revenue, item-wise sales, order history, and bill management (cancelled orders excluded)
           </p>
         </div>
 
@@ -776,10 +745,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           }}
         >
           {[
-            { id: "revenue", label: "Revenue", icon: DollarSign },
-            { id: "orders", label: "Orders", icon: ShoppingBag },
-            { id: "dishes", label: "Popular Dishes", icon: UtensilsCrossed },
-            { id: "trends", label: "Sales Trends", icon: TrendingUp },
+            { id: "revenue", label: "Sales Overview", icon: DollarSign },
+            { id: "orders", label: "Order Management", icon: ShoppingBag },
+            { id: "dishes", label: "Item-Wise Sales", icon: UtensilsCrossed },
+            { id: "trends", label: "Sales Charts", icon: TrendingUp },
           ].map((tab) => {
             const active = activeTab === tab.id;
             const Icon = tab.icon;
@@ -842,7 +811,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {/* Top 4 Revenue Metrics */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "10px" }}>
-            {/* 1. Gross Sales */}
+            {/* 1. Total Revenue */}
             <div
               onClick={() => setSelectedRevenueMetric("gross")}
               style={{
@@ -858,7 +827,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             >
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }}>
                 <span style={{ flex: "1 1 90px", minWidth: 0, fontSize: "9px", lineHeight: 1.25, fontWeight: 700, color: secondaryText, textTransform: "uppercase", overflowWrap: "anywhere" }}>
-                  Gross Sales
+                  Total Revenue
                 </span>
                 <span style={{ fontSize: "8px", color: "#059669", fontWeight: 700 }}>Valid Orders</span>
               </div>
@@ -866,11 +835,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 {formatMoney(grossSales)}
               </div>
               <div style={{ fontSize: "8px", color: secondaryText, marginTop: "5px", fontWeight: 500, lineHeight: 1.35 }}>
-                From {billableOrders.length} eligible billed orders
+                From {billableOrders.length} non-cancelled orders
               </div>
             </div>
 
-            {/* 2. Completed-Order Revenue */}
+            {/* 2. Total Successful Orders */}
             <div
               onClick={() => setSelectedRevenueMetric("completed")}
               style={{
@@ -886,19 +855,19 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             >
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }}>
                 <span style={{ flex: "1 1 90px", minWidth: 0, fontSize: "9px", lineHeight: 1.25, fontWeight: 700, color: secondaryText, textTransform: "uppercase", overflowWrap: "anywhere" }}>
-                  Paid Sales
+                  Successful Orders
                 </span>
-                <span style={{ fontSize: "8px", color: "#059669", fontWeight: 700 }}>Settled</span>
+                <span style={{ fontSize: "8px", color: "#059669", fontWeight: 700 }}>Completed</span>
               </div>
               <div style={{ fontSize: "20px", fontWeight: 800, color: primaryText, marginTop: "6px", lineHeight: 1.15, overflowWrap: "anywhere" }}>
-                {formatMoney(completedRevenue)}
+                {completedOrders.length}
               </div>
               <div style={{ fontSize: "8px", color: secondaryText, marginTop: "5px", fontWeight: 500, lineHeight: 1.35 }}>
-                {completedOrders.length} orders delivered & paid
+                {formatMoney(completedRevenue)} settled · {billableOrders.length} active/done
               </div>
             </div>
 
-            {/* 3. Cancelled-Order Value */}
+            {/* 3. Cancelled Orders */}
             <div
               onClick={() => setSelectedRevenueMetric("cancelled")}
               style={{
@@ -914,27 +883,27 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             >
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }}>
                 <span style={{ flex: "1 1 90px", minWidth: 0, fontSize: "9px", lineHeight: 1.25, fontWeight: 700, color: secondaryText, textTransform: "uppercase", overflowWrap: "anywhere" }}>
-                  Cancelled Sales
+                  Cancelled Orders
                 </span>
-                <span style={{ fontSize: "8px", color: "#dc2626", fontWeight: 700 }}>Voided</span>
+                <span style={{ fontSize: "8px", color: "#dc2626", fontWeight: 700 }}>Excluded</span>
               </div>
-              <div style={{ fontSize: "20px", fontWeight: 800, color: cancelledValue > 0 ? "#dc2626" : primaryText, marginTop: "6px", lineHeight: 1.15, overflowWrap: "anywhere" }}>
-                {formatMoney(cancelledValue)}
+              <div style={{ fontSize: "20px", fontWeight: 800, color: cancelledOrders.length > 0 ? "#dc2626" : primaryText, marginTop: "6px", lineHeight: 1.15, overflowWrap: "anywhere" }}>
+                {cancelledOrders.length}
               </div>
               <div style={{ fontSize: "8px", color: secondaryText, marginTop: "5px", fontWeight: 500, lineHeight: 1.35 }}>
-                {cancelledOrders.length} orders voided (not in gross)
+                {formatMoney(cancelledValue)} voided (excluded from sales)
               </div>
             </div>
 
-            {/* 4. Average Order Value */}
+            {/* 4. Most Sold Food Item */}
             <div
-              onClick={() => setSelectedRevenueMetric("all")}
+              onClick={() => setActiveTab("dishes")}
               style={{
                 padding: "12px 14px",
                 borderRadius: "10px",
                 background: panelSurface,
-                border: `1.5px solid ${selectedRevenueMetric === "all" ? "#2563eb" : panelBorder}`,
-                borderLeft: "3.5px solid #2563eb",
+                border: `1.5px solid ${selectedRevenueMetric === "all" ? "#d97706" : panelBorder}`,
+                borderLeft: "3.5px solid #d97706",
                 cursor: "pointer",
                 transition: "all 0.15s ease",
                 boxShadow: "var(--dashboard-glass-shadow)",
@@ -942,15 +911,15 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             >
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }}>
                 <span style={{ flex: "1 1 90px", minWidth: 0, fontSize: "9px", lineHeight: 1.25, fontWeight: 700, color: secondaryText, textTransform: "uppercase", overflowWrap: "anywhere" }}>
-                  Avg. Order Value
+                  Most Sold Item
                 </span>
-                <span style={{ fontSize: "8px", color: "#2563eb", fontWeight: 700 }}>Average</span>
+                <span style={{ fontSize: "8px", color: "#d97706", fontWeight: 700 }}>By Qty</span>
               </div>
-              <div style={{ fontSize: "20px", fontWeight: 800, color: primaryText, marginTop: "6px", lineHeight: 1.15, overflowWrap: "anywhere" }}>
-                {formatMoney(averageOrderValue)}
+              <div style={{ fontSize: "15px", fontWeight: 800, color: primaryText, marginTop: "6px", lineHeight: 1.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {bestSellerQuantity ? bestSellerQuantity.name : "—"}
               </div>
               <div style={{ fontSize: "8px", color: secondaryText, marginTop: "5px", fontWeight: 500, lineHeight: 1.35 }}>
-                Per Order
+                {bestSellerQuantity ? `${bestSellerQuantity.quantity} sold · ${formatMoney(bestSellerQuantity.revenue)}` : "No sales recorded"}
               </div>
             </div>
           </div>
@@ -999,7 +968,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               />
             </div>
 
-            {/* Revenue Breakdowns (Dining vs Takeaway & Accounting Transparency) */}
+            {/* Item-Wise Quantity Sold Breakdown */}
             <div
               style={{
                 padding: "14px 16px",
@@ -1008,80 +977,63 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 border: `1px solid ${panelBorder}`,
                 display: "flex",
                 flexDirection: "column",
-                gap: "12px",
+                gap: "10px",
                 boxShadow: "var(--dashboard-glass-shadow)",
               }}
             >
-              <div>
-                <h3 style={{ margin: 0, fontSize: "11px", fontWeight: 900, color: primaryText }}>
-                  Sales by Order Type
-                </h3>
-                <span style={{ fontSize: "8px", color: secondaryText, fontWeight: 600 }}>
-                  Channel attribution for non-cancelled orders
-                </span>
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: "11px", fontWeight: 900, color: primaryText }}>
+                    Item-Wise Quantity Sold
+                  </h3>
+                  <span style={{ fontSize: "8px", color: secondaryText, fontWeight: 600 }}>
+                    Top food items (cancelled orders excluded)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("dishes")}
+                  style={{ border: 0, background: "transparent", color: "#059669", fontSize: "8.5px", fontWeight: 800, cursor: "pointer", padding: 0 }}
+                >
+                  View all →
+                </button>
               </div>
 
-              {/* Breakdown list */}
               <div style={{ display: "grid", gap: "6px" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "7px 10px",
-                    borderRadius: "7px",
-                    background: panelSurface,
-                    border: `1px solid ${panelBorder}`,
-                    fontSize: "9px",
-                  }}
-                >
-                  <span style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 800, color: primaryText }}>
-                    <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#059669" }} />
-                    Dine-in
-                  </span>
-                  <span style={{ fontWeight: 900, color: "#059669" }}>{formatMoney(dineInRevenue)}</span>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "7px 10px",
-                    borderRadius: "7px",
-                    background: panelSurface,
-                    border: `1px solid ${panelBorder}`,
-                    fontSize: "9px",
-                  }}
-                >
-                  <span style={{ display: "flex", alignItems: "center", gap: "6px", color: secondaryText, fontWeight: 600 }}>
-                    <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: secondaryText }} />
-                    Takeaway
-                  </span>
-                  <span style={{ fontSize: "8px", color: secondaryText, fontStyle: "italic", fontWeight: 600 }}>Not tracked</span>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "7px 10px",
-                    borderRadius: "7px",
-                    background: panelSurface,
-                    border: `1px solid ${panelBorder}`,
-                    fontSize: "9px",
-                  }}
-                >
-                  <span style={{ display: "flex", alignItems: "center", gap: "6px", color: secondaryText, fontWeight: 600 }}>
-                    <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: secondaryText }} />
-                    Delivery
-                  </span>
-                  <span style={{ fontSize: "8px", color: secondaryText, fontStyle: "italic", fontWeight: 600 }}>Not tracked</span>
-                </div>
+                {[...dishes].sort((a, b) => b.quantity - a.quantity).slice(0, 5).map((dish) => (
+                  <div
+                    key={dish.name}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      padding: "6px 9px",
+                      borderRadius: "7px",
+                      background: panelSurface,
+                      border: `1px solid ${panelBorder}`,
+                      fontSize: "9px",
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, color: primaryText, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {dish.name}
+                      </div>
+                      <div style={{ fontSize: "7.5px", color: secondaryText }}>{dish.category}</div>
+                    </div>
+                    <div style={{ textAlign: "right", flexShrink: 0 }}>
+                      <div style={{ fontWeight: 900, color: "#059669" }}>{dish.quantity} sold</div>
+                      <div style={{ fontSize: "7.5px", color: secondaryText }}>{formatMoney(dish.revenue)}</div>
+                    </div>
+                  </div>
+                ))}
+                {dishes.length === 0 && (
+                  <div style={{ padding: "16px", textAlign: "center", color: secondaryText, fontSize: "8.5px", border: `1px dashed ${panelBorder}`, borderRadius: "7px" }}>
+                    No item sales recorded in this period.
+                  </div>
+                )}
               </div>
 
-              {/* Financial Deductions & Cost Tracking Transparency */}
               <div
                 style={{
                   marginTop: "auto",
@@ -1095,9 +1047,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "4px", fontWeight: 800, color: primaryText, marginBottom: "2px" }}>
-                  <Info size={10} color="#2563eb" /> Accounting Note
+                  <Info size={10} color="#2563eb" /> Billing Note
                 </div>
-                Refunds, discounts, and Net Profit cannot be computed because ingredient costs (COGS) and tax deductions are not recorded in this restaurant demo schema.
+                Historical bills retain the item prices stored at order time. Coupon discounts and tax breakdowns are not stored in this client schema.
               </div>
             </div>
           </div>
@@ -1115,7 +1067,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "11px", fontWeight: 900, color: primaryText }}>
-                  Order Billing Records
+                  Order History & Bills
                 </h3>
                 <span style={{ fontSize: "8px", color: secondaryText, fontWeight: 600 }}>
                   {selectedRevenueMetric === "gross"
@@ -1127,8 +1079,17 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     : "Showing all orders for this period"}
                 </span>
               </div>
-              <div style={{ fontSize: "8.5px", color: primaryText, fontWeight: 700 }}>
-                {periodOrders.length} records found
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "8.5px", color: primaryText, fontWeight: 700 }}>
+                  {periodOrders.length} records found
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("orders")}
+                  style={{ border: 0, background: "transparent", color: "#059669", fontSize: "8.5px", fontWeight: 800, cursor: "pointer", padding: 0 }}
+                >
+                  Open Order Board →
+                </button>
               </div>
             </div>
 
@@ -1138,10 +1099,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   <tr style={{ color: secondaryText, borderBottom: `1px solid ${panelBorder}` }}>
                     <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase" }}>Order ID</th>
                     <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase" }}>Time</th>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase" }}>Table</th>
                     <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase" }}>Items Ordered</th>
                     <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase", textAlign: "right" }}>Total Amount</th>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase", textAlign: "right" }}>Status</th>
+                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase", textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1153,22 +1113,42 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     ? cancelledOrders
                     : periodOrders
                   )
-                    .slice(0, 8)
+                    .slice()
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .slice(0, 10)
                     .map((order) => (
                       <tr key={order.id} style={{ borderBottom: `1px solid ${panelBorder}` }}>
                         <td style={{ padding: "8px 8px", fontWeight: 900, color: primaryText }}>#{order.id}</td>
                         <td style={{ padding: "8px 8px", color: secondaryText, whiteSpace: "nowrap", fontSize: "8.5px", fontWeight: 600 }}>
-                          {new Date(order.createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                          {new Date(order.createdAt).toLocaleString("en-IN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                         </td>
-                        <td style={{ padding: "8px 8px", color: primaryText, fontWeight: 700 }}>Table {order.tableId}</td>
-                        <td style={{ padding: "8px 8px", color: secondaryText, maxWidth: "260px", fontWeight: 500 }}>
+                        <td style={{ padding: "8px 8px", color: secondaryText, maxWidth: "280px", fontWeight: 500 }}>
                           {order.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}
                         </td>
                         <td style={{ padding: "8px 8px", textAlign: "right", fontWeight: 900, color: order.status === "Cancelled" ? secondaryText : "#059669" }}>
                           {formatMoney(orderTotal(order))}
                         </td>
-                        <td style={{ padding: "8px 8px", textAlign: "right" }}>
-                          <span style={orderStatusBadgeStyle(order.status)}>{order.status}</span>
+                        <td style={{ padding: "8px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => onViewBill(order)}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "3px",
+                              padding: "3px 7px",
+                              borderRadius: "5px",
+                              border: `1px solid ${panelBorder}`,
+                              background: panelSurface,
+                              color: primaryText,
+                              font: "inherit",
+                              fontSize: "8px",
+                              fontWeight: 800,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Receipt size={10} /> View Bill
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -1185,243 +1165,22 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       )}
 
       {/* ─────────────────────────────────────────────────────────────
-          SECTION B: ORDERS VIEW
+          SECTION B: ORDER MANAGEMENT (Moved from Orders section)
       ───────────────────────────────────────────────────────────── */}
       {activeTab === "orders" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          {/* Top 5 Order Status Metrics */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: "8px" }}>
-            <div style={{ padding: "10px 12px", borderRadius: "10px", background: panelSurface, border: `1px solid ${panelBorder}`, boxShadow: "var(--dashboard-glass-shadow)" }}>
-              <span style={{ fontSize: "7.5px", fontWeight: 800, color: secondaryText, textTransform: "uppercase" }}>Total Orders</span>
-              <div style={{ fontSize: "19px", fontWeight: 900, color: primaryText, marginTop: "2px" }}>{periodOrders.length}</div>
-              <span style={{ fontSize: "7px", color: secondaryText, fontWeight: 600 }}>All recorded states</span>
-            </div>
-
-            <div style={{ padding: "10px 12px", borderRadius: "10px", background: panelSurface, border: `1px solid ${panelBorder}`, borderLeft: "3.5px solid #059669", boxShadow: "var(--dashboard-glass-shadow)" }}>
-              <span style={{ fontSize: "7.5px", fontWeight: 800, color: secondaryText, textTransform: "uppercase" }}>Completed</span>
-              <div style={{ fontSize: "19px", fontWeight: 900, color: "#059669", marginTop: "2px" }}>{statusCounts.Completed}</div>
-              <span style={{ fontSize: "7px", color: "#059669", fontWeight: 700 }}>
-                {periodOrders.length > 0 ? `${((statusCounts.Completed / periodOrders.length) * 100).toFixed(0)}% of total` : "0%"}
-              </span>
-            </div>
-
-            <div style={{ padding: "10px 12px", borderRadius: "10px", background: panelSurface, border: `1px solid ${panelBorder}`, borderLeft: "3.5px solid #d97706", boxShadow: "var(--dashboard-glass-shadow)" }}>
-              <span style={{ fontSize: "7.5px", fontWeight: 800, color: secondaryText, textTransform: "uppercase" }}>Pending & Preparing</span>
-              <div style={{ fontSize: "19px", fontWeight: 900, color: "#d97706", marginTop: "2px" }}>{pendingPreparingOrders.length}</div>
-              <span style={{ fontSize: "7px", color: "#d97706", fontWeight: 700 }}>Active in kitchen</span>
-            </div>
-
-            <div style={{ padding: "10px 12px", borderRadius: "10px", background: panelSurface, border: `1px solid ${panelBorder}`, borderLeft: "3.5px solid #2563eb", boxShadow: "var(--dashboard-glass-shadow)" }}>
-              <span style={{ fontSize: "7.5px", fontWeight: 800, color: secondaryText, textTransform: "uppercase" }}>Ready & In-Transit</span>
-              <div style={{ fontSize: "19px", fontWeight: 900, color: "#2563eb", marginTop: "2px" }}>{readyDeliveryOrders.length}</div>
-              <span style={{ fontSize: "7px", color: "#2563eb", fontWeight: 700 }}>Robot dispatch</span>
-            </div>
-
-            <div style={{ padding: "10px 12px", borderRadius: "10px", background: panelSurface, border: `1px solid ${panelBorder}`, borderLeft: "3.5px solid #dc2626", boxShadow: "var(--dashboard-glass-shadow)" }}>
-              <span style={{ fontSize: "7.5px", fontWeight: 800, color: secondaryText, textTransform: "uppercase" }}>Cancelled</span>
-              <div style={{ fontSize: "19px", fontWeight: 900, color: statusCounts.Cancelled > 0 ? "#dc2626" : primaryText, marginTop: "2px" }}>{statusCounts.Cancelled}</div>
-              <span style={{ fontSize: "7px", color: statusCounts.Cancelled > 0 ? "#dc2626" : secondaryText, fontWeight: 700 }}>
-                {periodOrders.length > 0 ? `${((statusCounts.Cancelled / periodOrders.length) * 100).toFixed(0)}% cancellation` : "0%"}
-              </span>
-            </div>
-          </div>
-
-          {/* Doughnut Status Chart & Time of Day */}
-          <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: "10px" }}>
-            {/* Status Distribution Doughnut */}
-            <div
-              style={{
-                padding: "14px 16px",
-                borderRadius: "10px",
-                background: panelSurface,
-                border: `1px solid ${panelBorder}`,
-                display: "flex",
-                flexDirection: "column",
-                boxShadow: "var(--dashboard-glass-shadow)",
-              }}
-            >
-              <h3 style={{ margin: "0 0 12px", fontSize: "11px", fontWeight: 900, color: primaryText }}>
-                Order Status Distribution
-              </h3>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
-                {/* SVG Doughnut */}
-                <div style={{ position: "relative", width: "110px", height: "110px", flexShrink: 0 }}>
-                  <svg viewBox="0 0 36 36" style={{ width: "100%", height: "100%", transform: "rotate(-90deg)" }}>
-                    {periodOrders.length > 0 &&
-                      (() => {
-                        let acc = 0;
-                        const total = Math.max(1, periodOrders.length);
-                        return STATUS_ORDER.map((s) => {
-                          const count = statusCounts[s];
-                          if (count === 0) return null;
-                          const pct = (count / total) * 100;
-                          const offset = 100 - acc;
-                          acc += pct;
-                          return (
-                            <circle
-                              key={s}
-                              cx="18"
-                              cy="18"
-                              r="14"
-                              fill="none"
-                              stroke={STATUS_CONFIG[s].color}
-                              strokeWidth="5"
-                              strokeDasharray={`${pct} ${100 - pct}`}
-                              strokeDashoffset={offset}
-                            />
-                          );
-                        });
-                      })()}
-                  </svg>
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      lineHeight: 1,
-                    }}
-                  >
-                    <strong style={{ fontSize: "18px", color: primaryText, fontWeight: 900 }}>{periodOrders.length}</strong>
-                    <span style={{ fontSize: "7px", color: secondaryText, marginTop: "2px", textTransform: "uppercase", fontWeight: 700 }}>Orders</span>
-                  </div>
-                </div>
-
-                {/* Clear Legend */}
-                <div style={{ display: "grid", gap: "5px", flex: 1 }}>
-                  {STATUS_ORDER.map((s) => {
-                    const count = statusCounts[s];
-                    const pct = periodOrders.length > 0 ? ((count / periodOrders.length) * 100).toFixed(0) : 0;
-                    return (
-                      <div key={s} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "8.5px" }}>
-                        <span style={{ display: "flex", alignItems: "center", gap: "6px", color: primaryText, fontWeight: 700 }}>
-                          <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: STATUS_CONFIG[s].color }} />
-                          {STATUS_CONFIG[s].label}
-                        </span>
-                        <strong style={{ color: primaryText, fontWeight: 800 }}>
-                          {count} ({pct}%)
-                        </strong>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Orders by Time of Day */}
-            <div
-              style={{
-                padding: "14px 16px",
-                borderRadius: "10px",
-                background: panelSurface,
-                border: `1px solid ${panelBorder}`,
-                display: "flex",
-                flexDirection: "column",
-                boxShadow: "var(--dashboard-glass-shadow)",
-              }}
-            >
-              <h3 style={{ margin: "0 0 12px", fontSize: "11px", fontWeight: 900, color: primaryText }}>
-                Orders by Time of Day
-              </h3>
-
-              <div style={{ display: "grid", gap: "6px" }}>
-                {timeSlotData.map((slot) => {
-                  const pct = Math.max(3, (slot.count / maxTimeSlotCount) * 100);
-                  return (
-                    <div key={slot.key} style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "8.5px" }}>
-                        <span style={{ color: primaryText, fontWeight: 800 }}>
-                          {slot.label} <span style={{ color: secondaryText, fontWeight: 600 }}>({slot.range})</span>
-                        </span>
-                        <span style={{ color: primaryText, fontWeight: 850 }}>
-                          {slot.count} orders · {formatMoney(slot.revenue)}
-                        </span>
-                      </div>
-                      <div
-                        style={{
-                          width: "100%",
-                          height: "6px",
-                          borderRadius: "999px",
-                          background: panelBorder,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: `${pct}%`,
-                            height: "100%",
-                            borderRadius: "999px",
-                            background: slot.count > 0 ? "#2563eb" : "transparent",
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Orders by Table (Compact Structured Table) */}
-          <div
-            style={{
-              padding: "14px 16px",
-              borderRadius: "10px",
-              background: panelSurface,
-              border: `1px solid ${panelBorder}`,
-              boxShadow: "var(--dashboard-glass-shadow)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-              <h3 style={{ margin: 0, fontSize: "11px", fontWeight: 900, color: primaryText }}>
-                Orders by Dining Table
-              </h3>
-              <span style={{ fontSize: "8px", color: secondaryText, fontWeight: 600 }}>
-                Configured tables with active customer orders
-              </span>
-            </div>
-
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "9.5px" }}>
-                <thead>
-                  <tr style={{ color: secondaryText, borderBottom: `1px solid ${panelBorder}` }}>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase" }}>Table ID</th>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase" }}>Order Count</th>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase", textAlign: "right" }}>Total Bill Amount (₹)</th>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase", textAlign: "right" }}>Completed</th>
-                    <th style={{ padding: "6px 8px", fontWeight: 800, fontSize: "8px", textTransform: "uppercase", textAlign: "right" }}>Cancelled</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableSummaries.map((t) => (
-                    <tr key={t.tableId} style={{ borderBottom: `1px solid ${panelBorder}` }}>
-                      <td style={{ padding: "8px 8px", fontWeight: 900, color: primaryText }}>Table {t.tableId}</td>
-                      <td style={{ padding: "8px 8px", color: primaryText, fontWeight: 700 }}>{t.orderCount} orders</td>
-                      <td style={{ padding: "8px 8px", textAlign: "right", fontWeight: 900, color: "#059669" }}>
-                        {formatMoney(t.totalAmount)}
-                      </td>
-                      <td style={{ padding: "8px 8px", textAlign: "right", color: "#059669", fontWeight: 800 }}>
-                        {t.completedCount}
-                      </td>
-                      <td style={{ padding: "8px 8px", textAlign: "right", color: t.cancelledCount > 0 ? "#dc2626" : secondaryText, fontWeight: 700 }}>
-                        {t.cancelledCount}
-                      </td>
-                    </tr>
-                  ))}
-                  {tableSummaries.length === 0 && (
-                    <tr>
-                      <td colSpan={5} style={{ padding: "16px", textAlign: "center", color: secondaryText, fontSize: "9px" }}>
-                        No orders recorded on tables for this period.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px", minHeight: "460px" }}>
+          <OrdersKanban
+            data={data}
+            setData={setData}
+            onViewBill={onViewBill}
+            foreground={foreground}
+            muted={muted}
+            border={border}
+            surface={surface}
+            cardSurface={tileSurface || cardSurface}
+            isDark={isDark}
+            showDashboardSuccess={showDashboardSuccess}
+          />
         </div>
       )}
 
@@ -1797,6 +1556,124 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               formatMoney={formatMoney}
               showOrderCounts={showVolumeComparison}
             />
+          </div>
+
+          {/* Order Status Distribution & Time of Day */}
+          <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: "10px" }}>
+            <div
+              style={{
+                padding: "14px 16px",
+                borderRadius: "10px",
+                background: panelSurface,
+                border: `1px solid ${panelBorder}`,
+                display: "flex",
+                flexDirection: "column",
+                boxShadow: "var(--dashboard-glass-shadow)",
+              }}
+            >
+              <h3 style={{ margin: "0 0 12px", fontSize: "11px", fontWeight: 900, color: primaryText }}>
+                Order Status Distribution
+              </h3>
+              <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
+                <div style={{ position: "relative", width: "110px", height: "110px", flexShrink: 0 }}>
+                  <svg viewBox="0 0 36 36" style={{ width: "100%", height: "100%", transform: "rotate(-90deg)" }}>
+                    {periodOrders.length > 0 &&
+                      (() => {
+                        let acc = 0;
+                        const total = Math.max(1, periodOrders.length);
+                        return STATUS_ORDER.map((s) => {
+                          const count = statusCounts[s];
+                          if (count === 0) return null;
+                          const pct = (count / total) * 100;
+                          const offset = 100 - acc;
+                          acc += pct;
+                          return (
+                            <circle
+                              key={s}
+                              cx="18"
+                              cy="18"
+                              r="14"
+                              fill="none"
+                              stroke={STATUS_CONFIG[s].color}
+                              strokeWidth="5"
+                              strokeDasharray={`${pct} ${100 - pct}`}
+                              strokeDashoffset={offset}
+                            />
+                          );
+                        });
+                      })()}
+                  </svg>
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      lineHeight: 1,
+                    }}
+                  >
+                    <strong style={{ fontSize: "18px", color: primaryText, fontWeight: 900 }}>{periodOrders.length}</strong>
+                    <span style={{ fontSize: "7px", color: secondaryText, marginTop: "2px", textTransform: "uppercase", fontWeight: 700 }}>Orders</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: "5px", flex: 1 }}>
+                  {STATUS_ORDER.map((s) => {
+                    const count = statusCounts[s];
+                    const pct = periodOrders.length > 0 ? ((count / periodOrders.length) * 100).toFixed(0) : 0;
+                    return (
+                      <div key={s} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "8.5px" }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: "6px", color: primaryText, fontWeight: 700 }}>
+                          <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: STATUS_CONFIG[s].color }} />
+                          {STATUS_CONFIG[s].label}
+                        </span>
+                        <strong style={{ color: primaryText, fontWeight: 800 }}>
+                          {count} ({pct}%)
+                        </strong>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: "14px 16px",
+                borderRadius: "10px",
+                background: panelSurface,
+                border: `1px solid ${panelBorder}`,
+                display: "flex",
+                flexDirection: "column",
+                boxShadow: "var(--dashboard-glass-shadow)",
+              }}
+            >
+              <h3 style={{ margin: "0 0 12px", fontSize: "11px", fontWeight: 900, color: primaryText }}>
+                Orders by Time of Day
+              </h3>
+              <div style={{ display: "grid", gap: "6px" }}>
+                {timeSlotData.map((slot) => {
+                  const pct = Math.max(3, (slot.count / maxTimeSlotCount) * 100);
+                  return (
+                    <div key={slot.key} style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "8.5px" }}>
+                        <span style={{ color: primaryText, fontWeight: 800 }}>
+                          {slot.label} <span style={{ color: secondaryText, fontWeight: 600 }}>({slot.range})</span>
+                        </span>
+                        <span style={{ color: primaryText, fontWeight: 850 }}>
+                          {slot.count} orders · {formatMoney(slot.revenue)}
+                        </span>
+                      </div>
+                      <div style={{ width: "100%", height: "6px", borderRadius: "999px", background: panelBorder, overflow: "hidden" }}>
+                        <div style={{ width: `${pct}%`, height: "100%", borderRadius: "999px", background: slot.count > 0 ? "#2563eb" : "transparent" }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Structured Interval Breakdown Table */}

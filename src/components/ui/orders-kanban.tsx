@@ -1,12 +1,13 @@
 import React, { useState, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
-  Search, X, ChevronRight, Clock, MapPin, Bot, UtensilsCrossed,
-  Filter, CheckCircle, Package, Truck, AlertCircle, RotateCcw,
-  Calendar, Hash, Star, ChevronDown, Circle, ArrowRight,
+  Search, X, ChevronRight,
+  CheckCircle, Package, Truck, RotateCcw,
+  Hash, Star, Circle, ArrowRight, Receipt,
 } from "lucide-react";
-import type { DashboardData, DashboardOrder, DashboardRobot, OrderStatus } from "@/lib/dashboard-data";
+import type { DashboardData, DashboardOrder, OrderStatus } from "@/lib/dashboard-data";
 import { orderTotal, formatMoney } from "@/lib/dashboard-data";
+import { apiUpdateOrderStatus } from "@/lib/api";
 import { ORDER_STATUS_COLORS, orderStatusBadgeStyle } from "@/lib/order-status-style";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -14,6 +15,7 @@ import { ORDER_STATUS_COLORS, orderStatusBadgeStyle } from "@/lib/order-status-s
 interface OrdersKanbanProps {
   data: DashboardData;
   setData: React.Dispatch<React.SetStateAction<DashboardData>>;
+  onViewBill?: (order: DashboardOrder) => void;
   foreground: string;
   muted: string;
   border: string;
@@ -109,10 +111,11 @@ const StatusBadge: React.FC<{ status: OrderStatus }> = ({ status }) => (
 );
 
 const OrderCard: React.FC<{
-  order: DashboardOrder; robot: DashboardRobot | undefined;
+  order: DashboardOrder;
   selected: boolean; onClick: () => void;
+  onViewBill?: (order: DashboardOrder) => void;
   foreground: string; border: string; cardSurface: string; muted: string; isDark: boolean;
-}> = ({ order, robot, selected, onClick, foreground, border, cardSurface, muted, isDark }) => {
+}> = ({ order, selected, onClick, onViewBill }) => {
   const total = orderTotal(order);
 
   return (
@@ -144,18 +147,6 @@ const OrderCard: React.FC<{
         <StatusBadge status={order.status} />
       </div>
 
-      {/* Table + Robot */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 8px", marginBottom: "5px" }}>
-        <span style={{ display: "flex", alignItems: "center", gap: "3px", fontSize: "8px", color: "var(--dashboard-secondary)", whiteSpace: "nowrap", fontWeight: 600 }}>
-          <MapPin size={9} color="var(--dashboard-secondary)" /> {order.tableId}
-        </span>
-        {robot && (
-          <span style={{ display: "flex", alignItems: "center", gap: "3px", fontSize: "8px", color: "var(--dashboard-secondary)", whiteSpace: "nowrap", fontWeight: 600 }}>
-            <Bot size={9} color="var(--dashboard-secondary)" /> {robot.name}
-          </span>
-        )}
-      </div>
-
       {/* Items */}
       <div style={{ marginBottom: "6px" }}>
         {order.items.slice(0, 2).map((item, i) => (
@@ -171,10 +162,31 @@ const OrderCard: React.FC<{
         )}
       </div>
 
-      {/* Total */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--dashboard-tile-border)", paddingTop: "5px" }}>
-        <span style={{ fontSize: "8px", color: "var(--dashboard-secondary)", fontWeight: 700 }}>Total</span>
-        <span style={{ fontSize: "10px", fontWeight: 900, color: "var(--dashboard-primary)" }}>{formatMoney(total)}</span>
+      {/* Total & View Bill */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--dashboard-tile-border)", paddingTop: "5px", gap: "6px" }}>
+        <div>
+          <span style={{ fontSize: "8px", color: "var(--dashboard-secondary)", fontWeight: 700, marginRight: "4px" }}>Total</span>
+          <span style={{ fontSize: "10px", fontWeight: 900, color: "var(--dashboard-primary)" }}>{formatMoney(total)}</span>
+        </div>
+        {onViewBill && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewBill(order);
+            }}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: "3px",
+              padding: "2px 6px", borderRadius: "5px",
+              border: "1px solid var(--dashboard-tile-border)",
+              background: "var(--dashboard-control-surface)",
+              color: "var(--dashboard-primary)",
+              font: "inherit", fontSize: "7.5px", fontWeight: 800, cursor: "pointer",
+            }}
+          >
+            <Receipt size={9} /> Bill
+          </button>
+        )}
       </div>
     </motion.div>
   );
@@ -183,16 +195,15 @@ const OrderCard: React.FC<{
 // ─── Details Drawer ───────────────────────────────────────────────────────────
 
 const OrderDetailDrawer: React.FC<{
-  order: DashboardOrder; data: DashboardData;
+  order: DashboardOrder;
   onClose: () => void;
   onStatusChange: (order: DashboardOrder, status: OrderStatus) => void;
-  onAssignRobot: (order: DashboardOrder, robotId: string) => void;
+  onViewBill?: (order: DashboardOrder) => void;
   foreground: string; muted: string; border: string; cardSurface: string; surface: string;
   isDark: boolean;
-}> = ({ order, data, onClose, onStatusChange, onAssignRobot, foreground, muted, border, cardSurface, surface, isDark }) => {
+}> = ({ order, onClose, onStatusChange, onViewBill }) => {
   const col = KANBAN_COLUMNS.find(c => c.status === order.status);
   const total = orderTotal(order);
-  const robot = data.robots.find(r => r.id === order.robotId);
   const transitions = STATUS_TRANSITIONS[order.status];
   const isTerminal = order.status === "Completed" || order.status === "Cancelled";
 
@@ -224,7 +235,7 @@ const OrderDetailDrawer: React.FC<{
           <div>
             <div style={{ fontSize: "13px", fontWeight: 900, color: "var(--dashboard-primary)" }}>Order #{order.id}</div>
             <div style={{ fontSize: "9px", color: "var(--dashboard-secondary)", marginTop: "2px", fontWeight: 600 }}>
-              {order.tableId} · {new Date(order.createdAt).toLocaleString()}
+              {new Date(order.createdAt).toLocaleString()}
             </div>
           </div>
           <button
@@ -240,12 +251,23 @@ const OrderDetailDrawer: React.FC<{
           </button>
         </div>
         {/* Status badge row */}
-        <div style={{ marginTop: "8px", display: "flex", gap: "6px", alignItems: "center" }}>
+        <div style={{ marginTop: "8px", display: "flex", gap: "6px", alignItems: "center", justifyContent: "space-between" }}>
           <StatusBadge status={order.status} />
-          {order.robotId && (
-            <span style={{ fontSize: "8px", color: "var(--dashboard-secondary)", display: "flex", alignItems: "center", gap: "3px", fontWeight: 600 }}>
-              <Bot size={9} /> {robot?.name ?? order.robotId}
-            </span>
+          {onViewBill && (
+            <button
+              type="button"
+              onClick={() => onViewBill(order)}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: "4px",
+                padding: "4px 8px", borderRadius: "6px",
+                border: "1px solid var(--dashboard-tile-border)",
+                background: "var(--dashboard-control-surface)",
+                color: "var(--dashboard-primary)",
+                font: "inherit", fontSize: "8.5px", fontWeight: 800, cursor: "pointer",
+              }}
+            >
+              <Receipt size={10} /> View Bill
+            </button>
           )}
         </div>
       </div>
@@ -318,39 +340,8 @@ const OrderDetailDrawer: React.FC<{
               <span style={{ fontSize: "12px", fontWeight: 900, color: "var(--dashboard-primary)" }}>{formatMoney(total)}</span>
             </div>
           </div>
-          <div style={{ fontSize: "7px", color: "var(--dashboard-secondary)", marginTop: "4px", fontWeight: 600 }}>Payment status and delivery timing unavailable in demo.</div>
+          <div style={{ fontSize: "7px", color: "var(--dashboard-secondary)", marginTop: "4px", fontWeight: 600 }}>Historical item prices are preserved on this order.</div>
         </div>
-
-        {/* Assign robot */}
-        {!isTerminal && (
-          <div style={{ marginBottom: "14px" }}>
-            <div style={{ fontSize: "8px", fontWeight: 800, color: "var(--dashboard-secondary)", letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "6px" }}>
-              Assign Robot
-            </div>
-            <select
-              aria-label="Assign robot to order"
-              value={order.robotId ?? ""}
-              onChange={e => onAssignRobot(order, e.target.value)}
-              style={{
-                width: "100%", padding: "7px 9px", border: "1px solid var(--dashboard-tile-border)",
-                borderRadius: "7px", background: "var(--dashboard-input-surface)", color: "var(--dashboard-input-text)",
-                font: "inherit", fontSize: "9px", cursor: "pointer", fontWeight: 700,
-              }}
-            >
-              <option value="" style={{ color: "var(--dashboard-input-text)", background: "var(--dashboard-input-surface)" }}>Unassigned</option>
-              {data.robots.map(r => (
-                <option
-                  key={r.id}
-                  value={r.id}
-                  disabled={r.status !== "Online" || r.health === "Critical" || (!r.task.toLowerCase().includes("available") && r.id !== order.robotId)}
-                  style={{ color: "var(--dashboard-input-text)", background: "var(--dashboard-input-surface)" }}
-                >
-                  {r.name} · {r.task}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
 
         {/* Update status */}
         {transitions.length > 0 && (
@@ -386,23 +377,6 @@ const OrderDetailDrawer: React.FC<{
           </div>
         )}
 
-        {/* Cancel */}
-        {!isTerminal && (
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm(`Cancel order #${order.id}?`)) onStatusChange(order, "Cancelled");
-            }}
-            style={{
-              width: "100%", padding: "8px", border: "1px solid rgba(220, 38, 38, 0.35)",
-              borderRadius: "8px", background: "rgba(239, 68, 68, 0.08)",
-              color: "#dc2626", font: "inherit", fontSize: "9px", fontWeight: 800,
-              cursor: "pointer", marginTop: "4px",
-            }}
-          >
-            Cancel Order
-          </button>
-        )}
       </div>
     </motion.div>
   );
@@ -411,43 +385,34 @@ const OrderDetailDrawer: React.FC<{
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
-  data, setData,
+  data, setData, onViewBill,
   foreground, muted, border, surface, cardSurface, isDark,
   showDashboardSuccess,
 }) => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "All">("All");
-  const [tableFilter, setTableFilter] = useState("All");
   const [dateFilter, setDateFilter] = useState("All dates");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   // ── Derived state ──────────────────────────────────────────────────────────
 
-  const uniqueTables = useMemo(() => {
-    const ids = Array.from(new Set(data.orders.map(o => o.tableId))).sort();
-    return ["All", ...ids];
-  }, [data.orders]);
-
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.orders.filter(order => {
-      const robot = data.robots.find(r => r.id === order.robotId);
       const matchesSearch = !q || [
-        order.id, order.tableId,
+        order.id,
         ...order.items.map(i => i.name),
-        robot?.id ?? "", robot?.name ?? "",
       ].join(" ").toLowerCase().includes(q);
       const matchesStatus = statusFilter === "All" || order.status === statusFilter;
-      const matchesTable = tableFilter === "All" || order.tableId === tableFilter;
       const created = new Date(order.createdAt);
       const now = Date.now();
       const matchesDate =
         dateFilter === "All dates" ||
         (dateFilter === "Today" && new Date(created).toDateString() === new Date().toDateString()) ||
         (dateFilter === "Last 7 days" && created.getTime() >= now - 7 * 86_400_000);
-      return matchesSearch && matchesStatus && matchesTable && matchesDate;
+      return matchesSearch && matchesStatus && matchesDate;
     });
-  }, [data.orders, data.robots, search, statusFilter, tableFilter, dateFilter]);
+  }, [data.orders, search, statusFilter, dateFilter]);
 
   // Summary counts (from all orders, not filtered)
   const total = data.orders.length;
@@ -464,47 +429,24 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
   const changeOrderStatus = useCallback((order: DashboardOrder, status: OrderStatus) => {
     const allowed = STATUS_TRANSITIONS[order.status];
     if (!allowed.includes(status)) return;
-    showDashboardSuccess("Order updated!", `Order #${order.id} is now ${status}.`);
-    setData(current => {
-      const orders = current.orders.map(e => e.id === order.id ? { ...e, status } : e);
-      const hasActiveTableOrder = orders.some(e => e.tableId === order.tableId && !["Completed", "Cancelled"].includes(e.status));
-      const hasOtherRobotOrder = orders.some(e => e.robotId === order.robotId && !["Completed", "Cancelled"].includes(e.status));
-      return {
-        ...current,
-        orders,
-        robots: current.robots.map(robot => {
-          if (robot.id !== order.robotId) return robot;
-          if (hasOtherRobotOrder) return robot;
-          if (status === "Completed" || status === "Cancelled") return { ...robot, task: "Available" };
-          return { ...robot, task: `${status} order #${order.id}`, location: order.tableId };
-        }),
-        tables: current.tables.map(table =>
-          table.id === order.tableId ? { ...table, status: hasActiveTableOrder ? "Occupied" : "Available" } : table
-        ),
-      };
-    });
+    void apiUpdateOrderStatus(order.id, status)
+      .then(({ order: updated }) => {
+        setData(current => ({
+          ...current,
+          orders: current.orders.map(e => e.id === updated.id ? updated : e),
+        }));
+        showDashboardSuccess("Order updated!", `Order #${updated.id} is now ${updated.status}.`);
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Could not update order in MongoDB.";
+        window.alert(message);
+      });
   }, [setData, showDashboardSuccess]);
 
-  const assignRobot = useCallback((order: DashboardOrder, robotId: string) => {
-    if (["Completed", "Cancelled"].includes(order.status)) return;
-    const robot = data.robots.find(r => r.id === robotId);
-    if (robot && (robot.status !== "Online" || robot.health === "Critical" || (!robot.task.toLowerCase().includes("available") && robot.id !== order.robotId))) return;
-    setData(current => ({
-      ...current,
-      orders: current.orders.map(e => e.id === order.id ? { ...e, robotId: robotId || null } : e),
-      robots: current.robots.map(entry => {
-        if (entry.id === order.robotId && entry.id !== robotId) return { ...entry, task: "Available" };
-        if (entry.id === robotId) return { ...entry, task: `Delivering order #${order.id}`, location: order.tableId };
-        return entry;
-      }),
-    }));
-    showDashboardSuccess("Robot assigned!", robot ? `${robot.name} assigned to order #${order.id}.` : `Order #${order.id} unassigned.`);
-  }, [data.robots, setData, showDashboardSuccess]);
-
   const clearFilters = () => {
-    setSearch(""); setStatusFilter("All"); setTableFilter("All"); setDateFilter("All dates");
+    setSearch(""); setStatusFilter("All"); setDateFilter("All dates");
   };
-  const hasFilters = search || statusFilter !== "All" || tableFilter !== "All" || dateFilter !== "All dates";
+  const hasFilters = search || statusFilter !== "All" || dateFilter !== "All dates";
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -514,6 +456,7 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
     { label: "Preparing",       value: countByStatus["Preparing"] ?? 0,  color: ORDER_STATUS_COLORS.Preparing, icon: <Package size={12} />,    status: "Preparing" },
     { label: "Ready",           value: countByStatus["Ready"] ?? 0,      color: ORDER_STATUS_COLORS.Ready,     icon: <CheckCircle size={12} />,status: "Ready" },
     { label: "Completed",       value: countByStatus["Completed"] ?? 0,  color: ORDER_STATUS_COLORS.Completed, icon: <Star size={12} />,       status: "Completed" },
+    { label: "Cancelled",       value: countByStatus["Cancelled"] ?? 0,  color: ORDER_STATUS_COLORS.Cancelled, icon: <X size={12} />,          status: "Cancelled" },
   ];
 
   return (
@@ -526,7 +469,7 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "10px" }}>
           <div>
             <div style={{ fontSize: "15px", fontWeight: 900, color: foreground, lineHeight: 1 }}>Order Management</div>
-            <div style={{ fontSize: "9px", color: muted, marginTop: "3px", fontWeight: 600 }}>Track and manage all restaurant orders in real time</div>
+            <div style={{ fontSize: "9px", color: muted, marginTop: "3px", fontWeight: 600 }}>Track, cancel, and view bills for canteen orders</div>
           </div>
         </div>
 
@@ -562,7 +505,7 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
               aria-label="Search orders"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search order ID, table, dish, robot…"
+              placeholder="Search order ID or food item…"
               style={{
                 flex: 1, border: 0, background: "var(--dashboard-input-surface)", color: "var(--dashboard-input-text)",
                 font: "inherit", fontSize: "9px", outline: "none", fontWeight: 600,
@@ -574,20 +517,6 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
               </button>
             )}
           </label>
-
-          {/* Table filter */}
-          <select
-            aria-label="Filter by table"
-            value={tableFilter}
-            onChange={e => setTableFilter(e.target.value)}
-            style={{
-              padding: "6px 8px", border: "1px solid var(--dashboard-tile-border)", borderRadius: "8px",
-              background: "var(--dashboard-input-surface)", color: "var(--dashboard-input-text)", font: "inherit", fontSize: "8px", cursor: "pointer",
-              fontWeight: 700,
-            }}
-          >
-            {uniqueTables.map(t => <option key={t} style={{ color: "var(--dashboard-input-text)", background: "var(--dashboard-input-surface)" }}>{t}</option>)}
-          </select>
 
           {/* Date filter */}
           <select
@@ -679,7 +608,7 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
                       fontSize: "8px", color: muted, lineHeight: 1.6, fontWeight: 600,
                     }}>
                       <div style={{ opacity: 0.7, fontSize: "20px", marginBottom: "6px" }}>
-                        {col.status === "Pending" ? "🕐" : col.status === "Preparing" ? "👨‍🍳" : col.status === "Ready" ? "✅" : col.status === "Out for delivery" ? "🤖" : "🎉"}
+                        {col.status === "Pending" ? "🕐" : col.status === "Preparing" ? "👨‍🍳" : col.status === "Ready" ? "✅" : col.status === "Out for delivery" ? "🛍️" : "🎉"}
                       </div>
                       No {col.label.toLowerCase()} orders
                     </div>
@@ -688,9 +617,9 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
                       <OrderCard
                         key={order.id}
                         order={order}
-                        robot={data.robots.find(r => r.id === order.robotId)}
                         selected={selectedOrderId === order.id}
                         onClick={() => setSelectedOrderId(prev => prev === order.id ? null : order.id)}
+                        onViewBill={onViewBill}
                         foreground={foreground}
                         border={border}
                         cardSurface={cardSurface}
@@ -723,10 +652,9 @@ export const OrdersKanban: React.FC<OrdersKanbanProps> = ({
             />
             <OrderDetailDrawer
               order={selectedOrder}
-              data={data}
               onClose={() => setSelectedOrderId(null)}
               onStatusChange={changeOrderStatus}
-              onAssignRobot={assignRobot}
+              onViewBill={onViewBill}
               foreground={foreground}
               muted={muted}
               border={border}

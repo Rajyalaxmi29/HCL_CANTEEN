@@ -63,16 +63,16 @@ export function BeamsBackground({
         if (!ctx) return;
 
         const updateCanvasSize = () => {
-            // Using a fixed 1024x600 size as per our HMI layout requirements
+            const container = canvas.parentElement;
             const dpr = window.devicePixelRatio || 1;
-            const width = 1024;
-            const height = 600;
+            const width = container?.clientWidth || window.innerWidth;
+            const height = container?.clientHeight || window.innerHeight;
             
             canvas.width = width * dpr;
             canvas.height = height * dpr;
             canvas.style.width = `${width}px`;
             canvas.style.height = `${height}px`;
-            ctx.scale(dpr, dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
             const totalBeams = MINIMUM_BEAMS * 1.5;
             beamsRef.current = Array.from({ length: totalBeams }, () =>
@@ -186,7 +186,7 @@ export function BeamsBackground({
                 "relative overflow-hidden bg-neutral-950",
                 className
             )}
-            style={{ width: "1024px", height: "600px" }}
+            style={{ width: "100%", height: "100%" }}
         >
             <canvas
                 ref={canvasRef}

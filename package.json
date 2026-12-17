@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "node server/index.js",
+    "seed": "node server/scripts/seed.js",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"

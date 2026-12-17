@@ -320,20 +320,6 @@ export const RestaurantMediaUpload: React.FC<RestaurantMediaUploadProps> = ({
         ...mediaFiles,
         [key]: [...mediaFiles[key], ...newFiles],
       });
-      if (key === "logo" && newFiles[0]) {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const res = e.target?.result as string;
-          if (res) {
-            try {
-              localStorage.setItem("restaurantLogoUrl", res);
-            } catch (err) {
-              console.error("Could not save logo to localStorage", err);
-            }
-          }
-        };
-        reader.readAsDataURL(newFiles[0]);
-      }
     },
     [mediaFiles, onMediaChange]
   );
@@ -346,28 +332,6 @@ export const RestaurantMediaUpload: React.FC<RestaurantMediaUploadProps> = ({
         ...mediaFiles,
         [key]: updated,
       });
-      if (key === "logo") {
-        if (updated.length === 0) {
-          try {
-            localStorage.removeItem("restaurantLogoUrl");
-          } catch (err) {
-            console.error("Could not remove logo from localStorage", err);
-          }
-        } else if (updated[0]) {
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            const res = e.target?.result as string;
-            if (res) {
-              try {
-                localStorage.setItem("restaurantLogoUrl", res);
-              } catch (err) {
-                console.error("Could not save logo to localStorage", err);
-              }
-            }
-          };
-          reader.readAsDataURL(updated[0]);
-        }
-      }
     },
     [mediaFiles, onMediaChange]
   );

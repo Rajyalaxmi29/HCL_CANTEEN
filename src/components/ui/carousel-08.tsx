@@ -9,12 +9,7 @@ import {
   type CarouselApi,
 } from "@/components/ui/carousel";
 import type { ReactNode } from "react";
-import template3Image from "../../../template3.png";
 import template1Image from "../../../template1.png";
-import template2Image from "../../../template2.png";
-import template4Image from "../../../template4.png";
-import template5Image from "../../../template5.png";
-import template6Image from "../../../template6.png";
 
 interface CardItem {
   id: string;
@@ -38,7 +33,7 @@ const cards: CardItem[] = [
     id: "0",
     category: "Template 3",
     title: <></>,
-    src: template3Image,
+    src: template1Image,
     alt: "Template 3",
   },
   {
@@ -52,28 +47,28 @@ const cards: CardItem[] = [
     id: "2",
     category: "Template 2",
     title: <></>,
-    src: template2Image,
+    src: template1Image,
     alt: "Template 2",
   },
   {
     id: "3",
     category: "Template 4",
     title: <></>,
-    src: template4Image,
+    src: template1Image,
     alt: "Template 4",
   },
   {
     id: "4",
     category: "Template 5",
     title: <></>,
-    src: template5Image,
+    src: template1Image,
     alt: "Template 5",
   },
   {
     id: "5",
     category: "Template 6",
     title: <></>,
-    src: template6Image,
+    src: template1Image,
     alt: "Template 6",
   },
 ];

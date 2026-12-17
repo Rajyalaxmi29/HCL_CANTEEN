@@ -1,7 +1,6 @@
 import * as React from "react";
 import { ArrowLeft, Check, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import FoodTypeIndicator from "@/components/ui/food-type-indicator";
-import ItemBadge from "@/components/ui/item-badge";
 import MenuItemMeta from "@/components/ui/menu-item-meta";
 
 export interface AddOn {
@@ -15,6 +14,8 @@ export interface MenuItem {
   name: string;
   description: string;
   price: string;
+  stock?: number;
+  initialStock?: number;
   serves: string;
   highlights: string[];
   recommendation: string;
@@ -30,6 +31,9 @@ interface MenuItemConfiguratorProps {
   foodType: string;
   items: MenuItem[];
   existingItems?: MenuItem[];
+  initialEditItemId?: string | null;
+  allowEmptyConfirm?: boolean;
+  simpleMode?: boolean;
   onItemsChange: (items: MenuItem[]) => void;
   onClose: () => void;
   onConfirm: () => void;
@@ -39,27 +43,15 @@ interface MenuItemConfiguratorProps {
 
 interface FormState {
   name: string;
-  description: string;
   price: string;
-  serves: string;
-  customServes: string;
-  highlights: string[];
-  recommendation: string;
-  foodTags: string[];
+  stock: string;
   image?: string;
-  addOns: AddOn[];
 }
 
 const emptyForm: FormState = {
   name: "",
-  description: "",
   price: "",
-  serves: "",
-  customServes: "",
-  highlights: [],
-  recommendation: "",
-  foodTags: [],
-  addOns: [],
+  stock: "",
 };
 
 const fieldStyle: React.CSSProperties = {
@@ -75,55 +67,39 @@ const fieldStyle: React.CSSProperties = {
   outline: "none",
 };
 
-const highlightOptions = ["Highly Recommended", "Popular", "Chef's Special", "Best Seller", "Signature Dish", "New", "Customer Favourite", "Spicy", "Healthy Choice", "Family Favourite"];
-const recommendationOptions = ["Recommended", "Highly Recommended", "Must Try"];
-const servesOptions = ["1", "2", "3", "4", "5+"];
-const foodTagOptions = ["Vegetarian", "Vegan", "Jain", "Gluten Free", "Sugar Free", "Low Calorie", "High Protein", "Healthy Choice"];
-
-const SelectionChip: React.FC<{ label: string; selected: boolean; onClick: () => void; isDark?: boolean }> = ({ label, selected, onClick, isDark }) => (
-  <button
-    type="button"
-    aria-pressed={selected}
-    onClick={onClick}
-    style={{
-      minHeight: "28px",
-      padding: "4px 8px",
-      border: selected ? "1px solid #28704b" : isDark ? "1px solid rgba(255, 255, 255, 0.25)" : "1px solid var(--template-border)",
-      borderRadius: "999px",
-      background: selected
-        ? (isDark ? "rgba(40, 112, 75, 0.4)" : "rgba(40, 112, 75, 0.14)")
-        : (isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.55)"),
-      color: selected ? (isDark ? "#86efac" : "#28704b") : (isDark ? "#ffffff" : "var(--template-text)"),
-      font: "inherit",
-      fontSize: "10px",
-      fontWeight: 700,
-      cursor: "pointer",
-    }}
-  >
-    {selected ? "✓ " : ""}{label}
-  </button>
-);
-
-const isValidMenuItem = (item: MenuItem) => Boolean(item.name.trim() && item.description.trim() && Number.isFinite(Number(item.price)) && Number(item.price) > 0);
+const isValidMenuItem = (item: MenuItem) =>
+  Boolean(item.name.trim() && Number.isFinite(Number(item.price)) && Number(item.price) > 0);
 
 const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
   categoryName,
   foodType,
   items,
   existingItems = items,
+  initialEditItemId = null,
+  allowEmptyConfirm = false,
   onItemsChange,
   onClose,
   onConfirm,
   isDark,
   style,
 }) => {
-  const [form, setForm] = React.useState<FormState>(emptyForm);
-  const [editingId, setEditingId] = React.useState<string | null>(null);
-  const [addOnDraft, setAddOnDraft] = React.useState({ name: "", price: "" });
-  const [editingAddOnId, setEditingAddOnId] = React.useState<string | null>(null);
+  const initialItem = initialEditItemId ? items.find((entry) => entry.id === initialEditItemId) : undefined;
+  const [form, setForm] = React.useState<FormState>(() =>
+    initialItem
+      ? {
+          name: initialItem.name,
+          price: initialItem.price,
+          stock: typeof initialItem.stock === "number" && Number.isFinite(initialItem.stock)
+            ? String(initialItem.stock)
+            : "",
+          image: initialItem.image,
+        }
+      : emptyForm,
+  );
+  const [editingId, setEditingId] = React.useState<string | null>(initialItem?.id ?? null);
   const [validationMessage, setValidationMessage] = React.useState("");
   const imageInputRef = React.useRef<HTMLInputElement>(null);
-  const hasValidItems = items.some(isValidMenuItem);
+  const hasValidItems = allowEmptyConfirm ? true : items.some((item) => isValidMenuItem(item));
 
   const activeFieldStyle: React.CSSProperties = React.useMemo(() => ({
     ...fieldStyle,
@@ -160,20 +136,16 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
   const clearForm = () => {
     setForm(emptyForm);
     setEditingId(null);
-    setAddOnDraft({ name: "", price: "" });
-    setEditingAddOnId(null);
     setValidationMessage("");
     if (imageInputRef.current) imageInputRef.current.value = "";
   };
 
   const handleSubmit = () => {
     const price = Number(form.price);
+    const rawStock = form.stock.trim();
+    const parsedStock = rawStock === "" ? 0 : Number(rawStock);
     if (!form.name.trim()) {
       setValidationMessage("Item name is required.");
-      return;
-    }
-    if (!form.description.trim()) {
-      setValidationMessage("Description is required.");
       return;
     }
     if (!form.price.trim()) {
@@ -188,9 +160,8 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
       setValidationMessage("Price must be greater than 0.");
       return;
     }
-    const serves = form.serves === "Custom" ? form.customServes.trim() : form.serves.trim();
-    if (form.serves === "Custom" && (!serves || !Number.isFinite(Number(serves)) || Number(serves) <= 0)) {
-      setValidationMessage("Enter a valid serving quantity greater than 0.");
+    if (!Number.isInteger(parsedStock) || parsedStock < 0) {
+      setValidationMessage("Stock must be a whole number (0, 1, 2, ...).");
       return;
     }
     if (
@@ -204,19 +175,22 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
       return;
     }
 
+    const previousItem = editingId ? items.find((current) => current.id === editingId) : undefined;
     const item: MenuItem = {
       id: editingId ?? `${categoryName.toLowerCase()}-${Date.now()}`,
       name: form.name.trim(),
-      description: form.description.trim(),
+      description: "",
       price: form.price.trim(),
-      serves,
-      highlights: form.highlights,
-      recommendation: form.recommendation,
-      foodTags: form.foodTags,
+      stock: parsedStock,
+      initialStock: typeof previousItem?.initialStock === "number" ? previousItem.initialStock : parsedStock,
+      serves: "",
+      highlights: [],
+      recommendation: "",
+      foodTags: [],
       image: form.image,
       category: categoryName,
       foodType,
-      addOns: form.addOns,
+      addOns: [],
     };
 
     onItemsChange(editingId ? items.map((current) => (current.id === editingId ? item : current)) : [...items, item]);
@@ -227,61 +201,16 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
     setEditingId(item.id);
     setForm({
       name: item.name,
-      description: item.description,
       price: item.price,
-      serves: item.serves,
-      customServes: "",
-      highlights: item.highlights ?? [],
-      recommendation: item.recommendation ?? "",
-      foodTags: item.foodTags ?? [],
+      stock: typeof item.stock === "number" && Number.isFinite(item.stock) ? String(item.stock) : "",
       image: item.image,
-      addOns: item.addOns ?? [],
     });
-    setAddOnDraft({ name: "", price: "" });
-    setEditingAddOnId(null);
     setValidationMessage("");
   };
 
   const handleRemoveImage = () => {
     setForm((current) => ({ ...current, image: undefined }));
     if (imageInputRef.current) imageInputRef.current.value = "";
-  };
-
-  const saveAddOn = () => {
-    const price = Number(addOnDraft.price);
-    if (!addOnDraft.name.trim() || !addOnDraft.price.trim() || !Number.isFinite(price) || price < 0) {
-      setValidationMessage("Enter an add-on name and a valid price before saving.");
-      return;
-    }
-
-    const addOn: AddOn = {
-      id: editingAddOnId ?? `${categoryName.toLowerCase()}-addon-${Date.now()}`,
-      name: addOnDraft.name.trim(),
-      price: addOnDraft.price.trim(),
-    };
-    setForm((current) => ({
-      ...current,
-      addOns: editingAddOnId
-        ? current.addOns.map((item) => (item.id === editingAddOnId ? addOn : item))
-        : [...current.addOns, addOn],
-    }));
-    setAddOnDraft({ name: "", price: "" });
-    setEditingAddOnId(null);
-    setValidationMessage("");
-  };
-
-  const editAddOn = (addOn: AddOn) => {
-    setEditingAddOnId(addOn.id);
-    setAddOnDraft({ name: addOn.name, price: addOn.price });
-    setValidationMessage("");
-  };
-
-  const removeAddOn = (addOnId: string) => {
-    setForm((current) => ({ ...current, addOns: current.addOns.filter((item) => item.id !== addOnId) }));
-    if (editingAddOnId === addOnId) {
-      setAddOnDraft({ name: "", price: "" });
-      setEditingAddOnId(null);
-    }
   };
 
   return (
@@ -335,16 +264,11 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
       <div style={{ display: "grid", gridTemplateColumns: "minmax(320px, 0.9fr) minmax(0, 1.1fr)", gap: "22px", flex: 1, minHeight: 0, marginTop: "18px" }}>
         <div style={{ minHeight: 0, overflowY: "auto", paddingRight: "4px", scrollbarWidth: "none" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <h3 style={{ margin: "0 0 2px", fontSize: "15px" }}>Add Menu Item</h3>
+            <h3 style={{ margin: "0 0 2px", fontSize: "15px" }}>{editingId ? "Edit Menu Item" : "Add Menu Item"}</h3>
 
             <label style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
               ITEM NAME <span style={{ color: "#b42318" }}>*</span>
               <input value={form.name} onChange={(event) => updateField("name", event.target.value)} placeholder="Enter item name" style={{ ...activeFieldStyle, marginTop: "5px" }} />
-            </label>
-
-            <label style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
-              DESCRIPTION <span style={{ color: "#b42318" }}>*</span>
-              <textarea value={form.description} onChange={(event) => updateField("description", event.target.value)} placeholder="Enter a short description of the dish" rows={2} style={{ ...activeFieldStyle, resize: "none", marginTop: "5px" }} />
             </label>
 
             <label style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
@@ -353,35 +277,9 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
             </label>
 
             <label style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
-              SERVES (OPTIONAL)
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "5px" }}>
-                {servesOptions.map((option) => <SelectionChip key={option} label={option} isDark={isDark} selected={form.serves === option} onClick={() => setForm((current) => ({ ...current, serves: option, customServes: "" }))} />)}
-                <SelectionChip label="Custom" isDark={isDark} selected={form.serves === "Custom"} onClick={() => setForm((current) => ({ ...current, serves: "Custom" }))} />
-              </div>
-              {form.serves === "Custom" && <input value={form.customServes} onChange={(event) => setForm((current) => ({ ...current, customServes: event.target.value }))} placeholder="Enter number" style={{ ...activeFieldStyle, minHeight: "32px", padding: "7px 9px", marginTop: "5px" }} />}
+              STOCK
+              <input type="number" min="0" step="1" inputMode="numeric" value={form.stock} onChange={(event) => updateField("stock", event.target.value)} placeholder="Enter whole number (e.g. 0, 10, 50, 200)" style={{ ...activeFieldStyle, marginTop: "5px" }} />
             </label>
-
-            <div style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
-              RECOMMENDATION (OPTIONAL)
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "5px" }}>
-                {recommendationOptions.map((option) => <SelectionChip key={option} label={option} isDark={isDark} selected={form.recommendation === option} onClick={() => setForm((current) => ({ ...current, recommendation: current.recommendation === option ? "" : option }))} />)}
-                <SelectionChip label="None" isDark={isDark} selected={!form.recommendation} onClick={() => setForm((current) => ({ ...current, recommendation: "" }))} />
-              </div>
-            </div>
-
-            <div style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
-              ITEM HIGHLIGHTS (OPTIONAL)
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "5px" }}>
-                {highlightOptions.map((option) => <SelectionChip key={option} label={option} isDark={isDark} selected={form.highlights.includes(option)} onClick={() => setForm((current) => ({ ...current, highlights: current.highlights.includes(option) ? current.highlights.filter((item) => item !== option) : [...current.highlights, option] }))} />)}
-              </div>
-            </div>
-
-            <div style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
-              FOOD TAGS (OPTIONAL)
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "5px" }}>
-                {foodTagOptions.map((option) => <SelectionChip key={option} label={option} isDark={isDark} selected={form.foodTags.includes(option)} onClick={() => setForm((current) => ({ ...current, foodTags: current.foodTags.includes(option) ? current.foodTags.filter((item) => item !== option) : [...current.foodTags, option] }))} />)}
-              </div>
-            </div>
 
             <label style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>
               FOOD IMAGE (OPTIONAL)
@@ -399,30 +297,6 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
                 </button>
               </div>
             )}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "7px" }}>
-              <span style={{ fontSize: "11px", fontWeight: 800, letterSpacing: "0.08em" }}>ADD-ONS / EXTRAS (OPTIONAL)</span>
-              {form.addOns.map((addOn) => (
-                <div key={addOn.id} style={{ display: "flex", alignItems: "center", gap: "7px", padding: "7px 9px", border: "1px solid var(--template-border)", borderRadius: "9px", background: "var(--template-surface)" }}>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: "12px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{addOn.name}</span>
-                  <span style={{ fontSize: "11px", fontWeight: 800 }}>₹{addOn.price}</span>
-                  <button type="button" onClick={() => editAddOn(addOn)} aria-label={`Edit ${addOn.name}`} style={{ border: 0, background: "transparent", color: "var(--template-text)", cursor: "pointer", padding: "2px" }}><Pencil size={13} /></button>
-                  <button type="button" onClick={() => removeAddOn(addOn.id)} aria-label={`Delete ${addOn.name}`} style={{ border: 0, background: "transparent", color: "#a33b35", cursor: "pointer", padding: "2px" }}><Trash2 size={13} /></button>
-                </div>
-              ))}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 84px auto", gap: "6px", alignItems: "end" }}>
-                <label style={{ fontSize: "10px", fontWeight: 700 }}>
-                  ADD-ON NAME
-                  <input value={addOnDraft.name} onChange={(event) => setAddOnDraft((current) => ({ ...current, name: event.target.value }))} placeholder="Extra Raita" style={{ ...activeFieldStyle, minHeight: "34px", padding: "7px 9px", marginTop: "4px", fontSize: "12px" }} />
-                </label>
-                <label style={{ fontSize: "10px", fontWeight: 700 }}>
-                  PRICE
-                  <input type="number" min="0" step="0.01" value={addOnDraft.price} onChange={(event) => setAddOnDraft((current) => ({ ...current, price: event.target.value }))} placeholder="₹30" style={{ ...activeFieldStyle, minHeight: "34px", padding: "7px 9px", marginTop: "4px", fontSize: "12px" }} />
-                </label>
-                <button type="button" onClick={saveAddOn} style={{ minHeight: "34px", padding: "0 9px", border: 0, borderRadius: "9px", background: "var(--template-text)", color: isDark ? "#18212b" : "#fff", font: "inherit", fontSize: "11px", fontWeight: 800, cursor: "pointer" }}>{editingAddOnId ? "SAVE" : "+ ADD"}</button>
-              </div>
-              {editingAddOnId && <button type="button" onClick={() => { setAddOnDraft({ name: "", price: "" }); setEditingAddOnId(null); }} style={{ alignSelf: "flex-start", border: 0, background: "transparent", color: "var(--template-muted)", cursor: "pointer", font: "inherit", fontSize: "11px" }}><X size={12} /> Cancel add-on edit</button>}
-            </div>
 
             {validationMessage && <p role="alert" style={{ margin: 0, color: "#a33b35", fontSize: "12px", fontWeight: 700 }}>{validationMessage}</p>}
 
@@ -456,14 +330,12 @@ const MenuItemConfigurator: React.FC<MenuItemConfiguratorProps> = ({
                         <strong style={{ minWidth: 0, fontSize: "14px" }}>{item.name}</strong>
                         {item.foodType !== "General" && <FoodTypeIndicator foodType={item.foodType} />}
                       </div>
-                      <span style={{ display: "block", marginTop: "3px", color: "var(--template-muted)", fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.description || "No description"}</span>
-                      <div style={{ marginTop: "5px" }}><MenuItemMeta price={item.price} serves={item.serves} priceColor={isDark ? "#ffffff" : "#18212b"} /></div>
-                      {(item.highlights?.length > 0 || item.recommendation || item.foodTags?.length > 0) && (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "5px" }}>
-                          {[...(item.highlights ?? []), item.recommendation, ...(item.foodTags ?? [])].filter(Boolean).slice(0, 4).map((badge) => <ItemBadge key={badge} label={badge} />)}
-                        </div>
-                      )}
-                      {item.addOns?.length > 0 && <span style={{ display: "block", marginTop: "4px", color: "var(--template-muted)", fontSize: "10px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Add-ons: {item.addOns.map((addOn) => `${addOn.name} +₹${addOn.price}`).join(", ")}</span>}
+                      <div style={{ marginTop: "5px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <MenuItemMeta price={item.price} serves="" priceColor={isDark ? "#ffffff" : "#18212b"} />
+                        <span style={{ fontSize: "11px", fontWeight: 800, color: typeof item.stock === "number" && item.stock > 0 ? "#28704b" : "#b42318" }}>
+                          {typeof item.stock === "number" && item.stock > 0 ? `Stock: ${item.stock}` : "Not Available"}
+                        </span>
+                      </div>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
                       <button type="button" onClick={() => handleEdit(item)} aria-label={`Edit ${item.name}`} style={{ minHeight: "32px", display: "inline-flex", alignItems: "center", gap: "5px", padding: "0 9px", border: "1px solid var(--template-border)", borderRadius: "8px", background: "var(--template-surface)", color: "var(--template-text)", font: "inherit", fontSize: "11px", fontWeight: 700, cursor: "pointer" }}><Pencil size={13} /> Edit</button>

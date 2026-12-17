@@ -31,13 +31,9 @@ import FoodTypeIndicator from "@/components/ui/food-type-indicator";
 import MenuPreview from "@/components/ui/menu-preview";
 import { RestaurantSuccess } from "@/components/ui/restaurant-success";
 import template1Preview from "../../../template1.png";
-import template2Preview from "../../../template2.png";
-import template3Preview from "../../../template3.png";
-import template4Preview from "../../../template4.png";
-import template5Preview from "../../../template5.png";
-import template6Preview from "../../../template6.png";
 
 import { getTemplateTheme, type TemplateTheme } from "@/lib/template-themes";
+import { apiCreateMenu, apiCreateTemplate, apiGetMenus, apiSaveMenu } from "@/lib/api";
 
 export type TemplateId = "template1" | "template2" | "template3" | "template4" | "template5" | "template6";
 
@@ -75,6 +71,8 @@ interface MenuManagementProps {
   onDirtyChange: (dirty: boolean) => void;
   initialOption?: MenuManagementOption;
   templateId?: string;
+  skipAuth?: boolean;
+  canteenMode?: boolean;
   isDark: boolean;
   foreground: string;
   muted: string;
@@ -88,10 +86,6 @@ interface StoredManagement {
   activeMenuId: string;
 }
 
-interface LegacyBuilderState extends Partial<ManagedMenu> {
-  menuItemsByCategory?: Record<string, MenuItem[]>;
-}
-
 const BUILT_IN_TEMPLATES: ManagedTemplate[] = [
   { id: "template1", name: "Classic", baseTemplate: "template1" },
   { id: "template2", name: "Modern", baseTemplate: "template2" },
@@ -103,16 +97,12 @@ const BUILT_IN_TEMPLATES: ManagedTemplate[] = [
 
 const TEMPLATE_PREVIEWS: Record<TemplateId, string> = {
   template1: template1Preview,
-  template2: template2Preview,
-  template3: template3Preview,
-  template4: template4Preview,
-  template5: template5Preview,
-  template6: template6Preview,
+  template2: template1Preview,
+  template3: template1Preview,
+  template4: template1Preview,
+  template5: template1Preview,
+  template6: template1Preview,
 };
-
-const STORAGE_KEY = "roboworkz.restaurant-management.v1";
-const BUILDER_STORAGE_KEY = "menuBuilderState";
-const TEMPLATE_STORAGE_KEY = "selectedRestaurantTemplate";
 
 function isTemplateId(value: string): value is TemplateId {
   return BUILT_IN_TEMPLATES.some((template) => template.baseTemplate === value);
@@ -120,160 +110,6 @@ function isTemplateId(value: string): value is TemplateId {
 
 function cloneMenu(menu: ManagedMenu): ManagedMenu {
   return JSON.parse(JSON.stringify(menu)) as ManagedMenu;
-}
-
-const DEMO_DISHES: Array<Pick<MenuItem, "category" | "foodType" | "name" | "description" | "price">> = [
-  { category: "Starters", foodType: "Veg", name: "Paneer Tikka", description: "Char-grilled paneer with peppers and house spices.", price: "280" },
-  { category: "Starters", foodType: "Veg", name: "Crispy Corn", description: "Golden corn tossed with chilli, herbs, and lime.", price: "190" },
-  { category: "Starters", foodType: "Non-Veg", name: "Chicken Tikka", description: "Yogurt-marinated chicken roasted in the tandoor.", price: "320" },
-  { category: "Chinese", foodType: "Veg", name: "Veg Manchurian", description: "Vegetable dumplings in a tangy Indo-Chinese sauce.", price: "240" },
-  { category: "Chinese", foodType: "Veg", name: "Hakka Noodles", description: "Wok-tossed noodles with crisp vegetables.", price: "220" },
-  { category: "Chinese", foodType: "Non-Veg", name: "Chicken Fried Rice", description: "Wok-fried rice with chicken, egg, and spring onion.", price: "290" },
-  { category: "Biryani", foodType: "Veg", name: "Vegetable Dum Biryani", description: "Fragrant basmati rice layered with seasonal vegetables.", price: "310" },
-  { category: "Biryani", foodType: "Non-Veg", name: "Hyderabadi Chicken Biryani", description: "Chicken and basmati rice slow-cooked with dum spices.", price: "390" },
-  { category: "Main Course", foodType: "Veg", name: "Paneer Butter Masala", description: "Paneer in a creamy tomato and cashew gravy.", price: "330" },
-  { category: "Main Course", foodType: "Non-Veg", name: "Butter Chicken", description: "Tandoori chicken simmered in a rich tomato gravy.", price: "410" },
-  { category: "Soups", foodType: "Veg", name: "Tomato Basil Soup", description: "Slow-simmered tomato soup finished with fresh basil.", price: "160" },
-  { category: "Soups", foodType: "Non-Veg", name: "Chicken Hot & Sour Soup", description: "A warming broth with chicken, vegetables, and pepper.", price: "190" },
-  { category: "Indian Breads", foodType: "Veg", name: "Butter Naan", description: "Soft tandoor-baked naan brushed with butter.", price: "70" },
-  { category: "Indian Breads", foodType: "Veg", name: "Garlic Naan", description: "Tandoor-baked naan topped with garlic and coriander.", price: "90" },
-  { category: "Desserts", foodType: "General", name: "Gulab Jamun", description: "Warm milk dumplings soaked in cardamom syrup.", price: "120" },
-  { category: "Desserts", foodType: "General", name: "Chocolate Brownie", description: "Warm chocolate brownie served with vanilla cream.", price: "180" },
-  { category: "Beverages", foodType: "General", name: "Masala Chai", description: "Freshly brewed tea with milk and warming spices.", price: "80" },
-  { category: "Beverages", foodType: "General", name: "Fresh Lime Soda", description: "Fresh lime with soda, served sweet or salted.", price: "100" },
-  { category: "Mocktails", foodType: "General", name: "Virgin Mojito", description: "Mint, lime, and soda over crushed ice.", price: "170" },
-  { category: "Mocktails", foodType: "General", name: "Blue Lagoon", description: "A bright citrus cooler with lemon and soda.", price: "180" },
-];
-
-function seedDemoMenu(menu: ManagedMenu): ManagedMenu {
-  if (Object.values(menu.itemsByCategory).some((items) => items.length > 0)) return menu;
-
-  const sections = menu.sections.map((section) =>
-    section.title === "FOOD" && !section.categories.includes("Indian Breads")
-      ? { ...section, categories: [...section.categories, "Indian Breads"] }
-      : section,
-  );
-  const selectedCategories = { ...menu.selectedCategories };
-  const selectedDietByCategory = { ...menu.selectedDietByCategory };
-  const itemsByCategory = { ...menu.itemsByCategory };
-  const dietCategories = new Set(sections.filter((section) => section.supportsDiet).flatMap((section) => section.categories));
-  const demoCategories = new Set(DEMO_DISHES.map((dish) => dish.category));
-
-  for (const category of demoCategories) {
-    selectedCategories[category] = true;
-    if (dietCategories.has(category)) selectedDietByCategory[category] = { veg: true, nonVeg: true };
-  }
-
-  DEMO_DISHES.forEach((dish, index) => {
-    const key = `${dish.category}-${dietCategories.has(dish.category) ? dish.foodType : "General"}`;
-    const item: MenuItem = {
-      id: `demo-${index + 1}`,
-      name: dish.name,
-      description: dish.description,
-      price: dish.price,
-      serves: "",
-      highlights: [],
-      recommendation: "",
-      foodTags: [],
-      category: dish.category,
-      foodType: dietCategories.has(dish.category) ? dish.foodType : "General",
-      addOns: [],
-    };
-    itemsByCategory[key] = [...(itemsByCategory[key] ?? []), item];
-  });
-
-  return { ...menu, sections, selectedCategories, selectedDietByCategory, itemsByCategory, isDemoData: true };
-}
-
-function mergeInitializationImages(menu: ManagedMenu, initializationMenu: ManagedMenu): ManagedMenu {
-  const itemsByCategory = { ...menu.itemsByCategory };
-  const initializationImagesById = new Map<string, string>();
-  const initializationImagesByName = new Map<string, string>();
-  const initializationImagesByCategory = new Map<string, string>();
-  for (const item of Object.values(initializationMenu.itemsByCategory).flat()) {
-    if (!item.image) continue;
-    initializationImagesById.set(item.id, item.image);
-    initializationImagesByName.set(
-      `${item.category.trim().toLocaleLowerCase()}|${item.foodType.trim().toLocaleLowerCase()}|${item.name.trim().toLocaleLowerCase()}`,
-      item.image,
-    );
-    initializationImagesByCategory.set(
-      `${item.category.trim().toLocaleLowerCase()}|${item.name.trim().toLocaleLowerCase()}`,
-      item.image,
-    );
-  }
-  let changed = false;
-
-  for (const [categoryKey, items] of Object.entries(menu.itemsByCategory)) {
-    const mergedItems = items.map((item) => {
-      if (item.image) return item;
-      const image = initializationImagesById.get(item.id)
-        ?? initializationImagesByName.get(
-          `${item.category.trim().toLocaleLowerCase()}|${item.foodType.trim().toLocaleLowerCase()}|${item.name.trim().toLocaleLowerCase()}`,
-        )
-        ?? initializationImagesByCategory.get(
-          `${item.category.trim().toLocaleLowerCase()}|${item.name.trim().toLocaleLowerCase()}`,
-        );
-      if (!image) return item;
-      changed = true;
-      return { ...item, image };
-    });
-    itemsByCategory[categoryKey] = mergedItems;
-  }
-  return changed ? { ...menu, itemsByCategory } : menu;
-}
-
-function readStoredManagement(defaultMenu: ManagedMenu, templates: ManagedTemplate[]): StoredManagement {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed: unknown = JSON.parse(saved);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "menus" in parsed &&
-        Array.isArray(parsed.menus) &&
-        "templates" in parsed &&
-        Array.isArray(parsed.templates) &&
-        "activeMenuId" in parsed &&
-        typeof parsed.activeMenuId === "string"
-      ) {
-        const stored = parsed as StoredManagement;
-        if (stored.menus.length > 0 && stored.menus.some((m) => m.id === stored.activeMenuId)) {
-          const defaultMenuName = defaultMenu.name.trim().toLocaleLowerCase();
-          const menus = stored.menus.map((menu) => {
-            const seededMenu = seedDemoMenu(menu);
-            return menu.id === defaultMenu.id || menu.name.trim().toLocaleLowerCase() === defaultMenuName || menu.isDemoData
-              ? mergeInitializationImages(seededMenu, defaultMenu)
-              : seededMenu;
-          });
-          return { ...stored, menus };
-        }
-      }
-    }
-    const legacy = localStorage.getItem(BUILDER_STORAGE_KEY);
-    if (legacy) {
-      const parsed: unknown = JSON.parse(legacy);
-      if (typeof parsed === "object" && parsed !== null) {
-        const value = parsed as LegacyBuilderState;
-        const migrated: ManagedMenu = {
-          ...cloneMenu(defaultMenu),
-          ...(value.selectedCategories ? { selectedCategories: value.selectedCategories } : {}),
-          ...(value.selectedDietByCategory ? { selectedDietByCategory: value.selectedDietByCategory } : {}),
-          ...((value.itemsByCategory ?? value.menuItemsByCategory)
-            ? { itemsByCategory: value.itemsByCategory ?? value.menuItemsByCategory }
-            : {}),
-        };
-        const seededMenu = seedDemoMenu(migrated);
-        return { menus: [seededMenu], templates, activeMenuId: seededMenu.id };
-      }
-    }
-    const seededMenu = seedDemoMenu(cloneMenu(defaultMenu));
-    return { menus: [seededMenu], templates, activeMenuId: seededMenu.id };
-  } catch (error) {
-    console.error("Could not load saved menu management data; using the existing menu.", error);
-    return { menus: [cloneMenu(defaultMenu)], templates, activeMenuId: defaultMenu.id };
-  }
 }
 
 function countMenuItems(menu: ManagedMenu): number {
@@ -287,6 +123,8 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
   onDirtyChange,
   initialOption,
   templateId,
+  skipAuth = false,
+  canteenMode = false,
   isDark,
   foreground,
   muted,
@@ -294,15 +132,17 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
   surface,
 }) => {
   // Authentication State
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem("menu_operator_authorized") === "true";
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => skipAuth);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
 
   // Data & Draft State
-  const [stored, setStored] = useState(() => readStoredManagement(defaultMenu, builtInTemplates));
+  const [stored, setStored] = useState<StoredManagement>(() => ({
+    menus: [cloneMenu(defaultMenu)],
+    templates: builtInTemplates,
+    activeMenuId: defaultMenu.id,
+  }));
   const activeMenu = stored.menus.find((m) => m.id === stored.activeMenuId) ?? stored.menus[0] ?? defaultMenu;
   const [draft, setDraft] = useState<ManagedMenu>(() => initialOption === "new-menu"
     ? {
@@ -315,15 +155,23 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
         itemsByCategory: {},
       }
     : cloneMenu(activeMenu));
-  const [option, setOption] = useState<MenuManagementOption>(initialOption ?? "landing");
+  const [option, setOption] = useState<MenuManagementOption>(initialOption ?? (canteenMode ? "view" : "landing"));
   const [newMenuStage, setNewMenuStage] = useState<NewMenuStage>("template");
 
   // Active Category & Configurator State
   const [activeCategorySection, setActiveCategorySection] = useState<string | null>(null);
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
+  const [menuSearchQuery, setMenuSearchQuery] = useState("");
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("All");
+  const [showAddItemTargetModal, setShowAddItemTargetModal] = useState(false);
+  const [addTargetCategory, setAddTargetCategory] = useState<string>(
+    () => defaultMenu.sections[0]?.categories[0] ?? "Biryani",
+  );
+  const [addTargetFoodType, setAddTargetFoodType] = useState<"Veg" | "Non-Veg" | "General">("Veg");
   const [configurationTarget, setConfigurationTarget] = useState<{
     categoryName: string;
     foodType: string;
+    editItemId?: string | null;
   } | null>(null);
 
   // Modals & Secondary Options State
@@ -357,30 +205,30 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
   const [isDirty, setIsDirty] = useState(false);
 
   useEffect(() => {
-    const defaultMenuName = defaultMenu.name.trim().toLocaleLowerCase();
-    let changed = false;
-    const menus = stored.menus.map((menu) => {
-      if (menu.id !== defaultMenu.id && menu.name.trim().toLocaleLowerCase() !== defaultMenuName && !menu.isDemoData) return menu;
-      const merged = mergeInitializationImages(menu, defaultMenu);
-      if (merged !== menu) changed = true;
-      return merged;
-    });
-    if (!changed) return;
-
-    const next = { ...stored, menus };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setStored(next);
-      setDraft((current) => {
-        if (isDirty || current.id !== stored.activeMenuId) return current;
-        const active = menus.find((menu) => menu.id === current.id);
-        return active ? cloneMenu(active) : current;
+    let cancelled = false;
+    void apiGetMenus()
+      .then((res) => {
+        if (cancelled || res.menus.length === 0) return;
+        const nextStored: StoredManagement = {
+          menus: res.menus,
+          templates: res.templates.length > 0 ? res.templates : builtInTemplates,
+          activeMenuId: res.activeMenuId,
+        };
+        setStored(nextStored);
+        const active = res.menus.find((m) => m.id === res.activeMenuId) ?? res.menus[0];
+        if (active && !isDirty && initialOption !== "new-menu") {
+          setDraft(cloneMenu(active));
+        }
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : "Could not load menus from MongoDB.";
+        setNotification(message);
       });
-    } catch (error) {
-      console.error("Could not sync initialization menu images to Dashboard Menu.", error);
-      setNotification("Could not update menu images. Browser storage may be full.");
-    }
-  }, [defaultMenu.id, defaultMenu.name, defaultMenu.itemsByCategory, isDirty, stored]);
+    return () => {
+      cancelled = true;
+    };
+  }, [builtInTemplates, initialOption, isDirty]);
 
   const categorySectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -424,44 +272,38 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
     e.preventDefault();
     if (authEmail.trim().toLowerCase() === "operator@example.com" && authPassword === "demo") {
       setIsAuthenticated(true);
-      sessionStorage.setItem("menu_operator_authorized", "true");
       setAuthError("");
     } else {
       setAuthError("Invalid demo credentials. Check the email ID and password and try again.");
     }
   };
 
-  const persist = (next: StoredManagement, active: ManagedMenu, successMsg: string): boolean => {
-    try {
-      const selectedTemplate = allTemplates.find((t) => t.id === active.templateId);
-      const baseTemplate =
-        selectedTemplate?.baseTemplate ?? (isTemplateId(active.templateId) ? active.templateId : "template1");
+  const persist = (next: StoredManagement, active: ManagedMenu, successMsg: string, isNewMenu = false): boolean => {
+    const selectedTemplate = allTemplates.find((t) => t.id === active.templateId);
+    const baseTemplate =
+      selectedTemplate?.baseTemplate ?? (isTemplateId(active.templateId) ? active.templateId : "template1");
 
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      localStorage.setItem(
-        BUILDER_STORAGE_KEY,
-        JSON.stringify({
-          selectedCategories: active.selectedCategories,
-          selectedDietByCategory: active.selectedDietByCategory,
-          menuItemsByCategory: active.itemsByCategory,
-        })
-      );
-      localStorage.setItem(TEMPLATE_STORAGE_KEY, baseTemplate);
+    setStored(next);
+    setDraft(cloneMenu(active));
+    setIsDirty(false);
+    onDirtyChange(false);
+    onActiveMenuChange(active, baseTemplate);
 
-      setStored(next);
-      setDraft(cloneMenu(active));
-      setIsDirty(false);
-      onDirtyChange(false);
-      setNotification(successMsg);
-      onActiveMenuChange(active, baseTemplate);
+    const request = isNewMenu
+      ? apiCreateMenu(active)
+      : apiSaveMenu(active.id, { ...active, setActive: true });
 
-      setTimeout(() => setNotification(""), 4000);
-      return true;
-    } catch (err) {
-      console.error("Could not save menu data.", err);
-      setNotification("Could not save changes. Storage may be full.");
-      return false;
-    }
+    void request
+      .then(() => {
+        setNotification(successMsg);
+        setTimeout(() => setNotification(""), 4000);
+      })
+      .catch((err: unknown) => {
+        console.error("Could not save menu data to MongoDB.", err);
+        setNotification(err instanceof Error ? err.message : "Could not save changes to MongoDB.");
+      });
+
+    return true;
   };
 
   const updateDraft = (updater: (current: ManagedMenu) => ManagedMenu) => {
@@ -586,20 +428,15 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
     e.preventDefault();
     const name = newTemplateName.trim();
     if (!name) return;
-    const newTemplateObj: ManagedTemplate = {
-      id: `custom-${Date.now()}`,
-      name,
-      baseTemplate: newTemplateBase,
-    };
-    const next = { ...stored, templates: [...stored.templates, newTemplateObj] };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setStored(next);
-      setNewTemplateName("");
-      setNotification(`Template "${name}" saved.`);
-    } catch {
-      setNotification("Could not save template. Storage limit reached.");
-    }
+    void apiCreateTemplate({ name, baseTemplate: newTemplateBase })
+      .then(({ template }) => {
+        setStored((curr) => ({ ...curr, templates: [...curr.templates, template] }));
+        setNewTemplateName("");
+        setNotification(`Template "${name}" saved in MongoDB.`);
+      })
+      .catch((error: unknown) => {
+        setNotification(error instanceof Error ? error.message : "Could not save template in MongoDB.");
+      });
   };
 
   const applyTemplate = () => {
@@ -661,8 +498,8 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
 
     const itemNames = new Set<string>();
     for (const item of items) {
-      if (!item.name.trim() || !item.description.trim() || !Number.isFinite(Number(item.price)) || Number(item.price) <= 0) {
-        setNotification(`Complete the required name, description, and valid price for "${item.name || "every item"}".`);
+      if (!item.name.trim() || (!canteenMode && !item.description.trim()) || !Number.isFinite(Number(item.price)) || Number(item.price) <= 0) {
+        setNotification(`Complete the required name${canteenMode ? "" : ", description,"} and valid price for "${item.name || "every item"}".`);
         return false;
       }
       const key = `${item.category.trim().toLowerCase()}|${item.name.trim().toLowerCase()}`;
@@ -684,7 +521,7 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
       menus: [...stored.menus, createdMenu],
       activeMenuId: createdMenu.id,
     };
-    if (persist(next, createdMenu, "Menu created successfully.")) {
+    if (persist(next, createdMenu, "Menu created successfully.", true)) {
       setNewMenuStage("success");
     }
   };
@@ -894,11 +731,11 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                 }}
               >
                 {option === "landing"
-                  ? "Your restaurant menu"
+                  ? "Your canteen menu"
                   : option === "view"
-                  ? "View existing menu"
+                  ? (canteenMode ? "Menu Change" : "View existing menu")
                   : option === "edit"
-                  ? "Choose category"
+                  ? "Manage categories & items"
                   : option === "change-template"
                   ? "Select template"
                   : option === "new-menu"
@@ -918,33 +755,35 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
             {/* Top Right Actions */}
             {option !== "new-menu" && <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
               {/* Active Menu Selector */}
-              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <span style={{ fontSize: "9px", color: "var(--template-muted)", fontWeight: 700 }}>Menu:</span>
-                <select
-                  value={activeMenu.id}
-                  onChange={(e) => selectMenu(e.target.value)}
-                  style={{
-                    padding: "4px 8px",
-                    borderRadius: "16px",
-                    border: "1px solid var(--template-border)",
-                    background: "rgba(255, 255, 255, 0.12)",
-                    color: "var(--template-text)",
-                    fontSize: "9.5px",
-                    fontWeight: 700,
-                    outline: "none",
-                    cursor: "pointer",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  {stored.menus.map((m) => (
-                    <option key={m.id} value={m.id} style={{ background: "#111827", color: "#ffffff" }}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {!canteenMode && (
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <span style={{ fontSize: "9px", color: "var(--template-muted)", fontWeight: 700 }}>Menu:</span>
+                  <select
+                    value={activeMenu.id}
+                    onChange={(e) => selectMenu(e.target.value)}
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: "16px",
+                      border: "1px solid var(--template-border)",
+                      background: "rgba(255, 255, 255, 0.12)",
+                      color: "var(--template-text)",
+                      fontSize: "9.5px",
+                      fontWeight: 700,
+                      outline: "none",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {stored.menus.map((m) => (
+                      <option key={m.id} value={m.id} style={{ background: "#111827", color: "#ffffff" }}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-              {option === "view" && (
+              {option === "view" && !canteenMode && (
                 <button
                   type="button"
                   onClick={() => setOption("landing")}
@@ -957,10 +796,10 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => selectOption("landing")}
+                    onClick={() => selectOption(canteenMode ? "view" : "landing")}
                     style={{ padding: "4px 10px", borderRadius: "16px", border: "1px solid var(--template-border)", background: "rgba(255, 255, 255, 0.12)", color: "var(--template-text)", fontSize: "9.5px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}
                   >
-                    Back to choices
+                    {canteenMode ? "Back to menu items" : "Back to choices"}
                   </button>
                   <button
                     type="button"
@@ -1109,80 +948,277 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
             </div>
           )}
 
-          {option === "view" && (
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-              <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", padding: "2px 2px 12px" }}>
-                <div>
-                  <h2 style={{ margin: 0, color: "var(--template-text)", fontSize: "17px" }}>{activeMenu.name}</h2>
-                  <p style={{ margin: "3px 0 0", color: "var(--template-muted)", fontSize: "10px" }}>
-                    {countMenuItems(activeMenu)} dishes{activeMenu.isDemoData ? " · Sample menu data" : ""}
-                  </p>
-                </div>
-                <button type="button" onClick={() => setOption("edit")} style={{ minHeight: "34px", display: "inline-flex", alignItems: "center", gap: "6px", padding: "0 12px", border: "1px solid var(--template-border)", borderRadius: "9px", background: currentTheme.tileSurface, color: "var(--template-text)", font: "inherit", fontSize: "11px", fontWeight: 800, cursor: "pointer" }}>
-                  <Pencil size={13} /> Edit menu
-                </button>
-              </div>
-              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 5px 12px 1px", scrollbarWidth: "thin" }}>
-                {activeMenu.sections.map((section) => {
-                  const categoryViews = section.categories.flatMap((category) => {
-                    const groups = section.supportsDiet
-                      ? [
-                          { type: "Veg", items: activeMenu.itemsByCategory[`${category}-Veg`] ?? [] },
-                          { type: "Non-Veg", items: activeMenu.itemsByCategory[`${category}-Non-Veg`] ?? [] },
-                        ]
-                      : [{ type: "General", items: activeMenu.itemsByCategory[`${category}-General`] ?? [] }];
-                    const items = groups.flatMap((group) => group.items);
-                    if (!activeMenu.selectedCategories[category] && items.length === 0) return [];
-                    return [{ category, groups: groups.filter((group) => group.items.length > 0), itemCount: items.length }];
-                  });
-                  if (categoryViews.length === 0) return null;
+          {option === "view" && (() => {
+            const allCategories = activeMenu.sections.flatMap((section) => section.categories);
+            const flatMenuItems = activeMenu.sections.flatMap((section) =>
+              section.categories.flatMap((category) => {
+                const keys = section.supportsDiet
+                  ? [`${category}-Veg`, `${category}-Non-Veg`]
+                  : [`${category}-General`];
+                return keys.flatMap((key) =>
+                  (activeMenu.itemsByCategory[key] ?? []).map((item) => ({
+                    item,
+                    categoryKey: key,
+                    supportsDiet: section.supportsDiet,
+                  })),
+                );
+              }),
+            );
+            const q = menuSearchQuery.trim().toLowerCase();
+            const visibleItems = flatMenuItems.filter(({ item }) => {
+              const matchesSearch = !q || item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
+              const matchesCategory = selectedCategoryFilter === "All" || item.category === selectedCategoryFilter;
+              return matchesSearch && matchesCategory;
+            });
 
-                  return (
-                    <section key={section.title} style={{ marginBottom: "18px" }}>
-                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "10px", marginBottom: "8px", paddingBottom: "5px", borderBottom: "1px solid var(--template-border)" }}>
-                        <h3 style={{ margin: 0, color: "var(--template-text)", fontSize: "11px", letterSpacing: "0.12em" }}>{section.title}</h3>
-                        <span style={{ color: "var(--template-muted)", fontSize: "9px" }}>{section.helperText}</span>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "9px" }}>
-                        {categoryViews.map(({ category, groups, itemCount }) => (
-                          <article key={category} style={{ minWidth: 0, padding: "12px", border: "1px solid var(--template-border)", borderRadius: "13px", background: currentTheme.tileSurface }}>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
-                              <h4 style={{ margin: 0, color: "var(--template-text)", fontSize: "13px" }}>{category}</h4>
-                              <span style={{ color: "var(--template-muted)", fontSize: "9px" }}>{itemCount} item{itemCount === 1 ? "" : "s"}</span>
-                            </div>
-                            {groups.length === 0 ? (
-                              <p style={{ margin: 0, color: "var(--template-muted)", fontSize: "10px" }}>No items added yet.</p>
-                            ) : groups.map((group) => (
-                              <div key={group.type} style={{ display: "grid", gap: "7px", marginTop: "7px" }}>
-                                {group.items.map((item) => (
-                                  <div key={item.id} style={{ display: "grid", gridTemplateColumns: item.image ? "minmax(0, 1fr) 72px" : "1fr", gap: "8px", alignItems: "center", paddingTop: "7px", borderTop: "1px solid var(--template-border)" }}>
-                                    <div style={{ minWidth: 0 }}>
-                                      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "5px" }}>
-                                        {item.foodType !== "General" && <FoodTypeIndicator foodType={item.foodType} />}
-                                        <strong style={{ color: "var(--template-text)", fontSize: "11px" }}>{item.name}</strong>
-                                      </div>
-                                      <p style={{ margin: "3px 0", color: "var(--template-muted)", fontSize: "10px", lineHeight: 1.4 }}>{item.description}</p>
-                                      <span style={{ color: "var(--template-text)", fontSize: "11px", fontWeight: 800 }}>₹{item.price}</span>
-                                    </div>
-                                    {item.image && <img src={item.image} alt={item.name} style={{ width: "72px", height: "58px", objectFit: "cover", borderRadius: "8px" }} />}
-                                  </div>
-                                ))}
-                              </div>
-                            ))}
-                          </article>
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })}
-                {countMenuItems(activeMenu) === 0 && (
-                  <div style={{ padding: "24px", border: "1px dashed var(--template-border)", borderRadius: "14px", color: "var(--template-muted)", textAlign: "center", fontSize: "12px" }}>
-                    This menu does not have any saved items yet. Choose Edit Existing Menu to add dishes.
+            const deleteFoodItem = (categoryKey: string, itemToDelete: MenuItem) => {
+              if (!window.confirm(`Delete "${itemToDelete.name}" from ${itemToDelete.category}?`)) return;
+              const nextItems = (activeMenu.itemsByCategory[categoryKey] ?? []).filter((entry) => entry.id !== itemToDelete.id);
+              const updatedMenu: ManagedMenu = {
+                ...activeMenu,
+                itemsByCategory: {
+                  ...activeMenu.itemsByCategory,
+                  [categoryKey]: nextItems,
+                },
+              };
+              const nextStored = {
+                ...stored,
+                menus: stored.menus.map((m) => (m.id === updatedMenu.id ? updatedMenu : m)),
+              };
+              persist(nextStored, updatedMenu, `Deleted "${itemToDelete.name}".`);
+            };
+
+            return (
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap", padding: "2px 2px 10px" }}>
+                  <div>
+                    <h2 style={{ margin: 0, color: "var(--template-text)", fontSize: "16px", fontWeight: 800 }}>{activeMenu.name}</h2>
+                    <p style={{ margin: "3px 0 0", color: "var(--template-muted)", fontSize: "10px" }}>
+                      {flatMenuItems.length} food item{flatMenuItems.length === 1 ? "" : "s"} · Historical bills stay unchanged when prices are edited
+                    </p>
                   </div>
-                )}
+                  <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const defaultCat = selectedCategoryFilter !== "All" ? selectedCategoryFilter : (allCategories[0] ?? "Biryani");
+                        const sec = activeMenu.sections.find((s) => s.categories.includes(defaultCat));
+                        setAddTargetCategory(defaultCat);
+                        setAddTargetFoodType(sec?.supportsDiet ? "Veg" : "General");
+                        setShowAddItemTargetModal(true);
+                      }}
+                      style={{ minHeight: "32px", display: "inline-flex", alignItems: "center", gap: "5px", padding: "0 12px", border: 0, borderRadius: "9px", background: "#28704b", color: "#ffffff", font: "inherit", fontSize: "10.5px", fontWeight: 800, cursor: "pointer", boxShadow: "0 2px 8px rgba(40, 112, 75, 0.3)" }}
+                    >
+                      <Plus size={13} /> Add New Item
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOption("edit")}
+                      style={{ minHeight: "32px", display: "inline-flex", alignItems: "center", gap: "5px", padding: "0 11px", border: "1px solid var(--template-border)", borderRadius: "9px", background: currentTheme.tileSurface, color: "var(--template-text)", font: "inherit", fontSize: "10.5px", fontWeight: 800, cursor: "pointer" }}
+                    >
+                      <Layers size={12} /> Categories
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search + Category filter */}
+                <div style={{ flexShrink: 0, display: "flex", gap: "8px", alignItems: "center", marginBottom: "10px", flexWrap: "wrap" }}>
+                  <input
+                    type="text"
+                    value={menuSearchQuery}
+                    onChange={(e) => setMenuSearchQuery(e.target.value)}
+                    placeholder="Search food name or category..."
+                    aria-label="Search menu items"
+                    style={{
+                      flex: "1 1 200px",
+                      minHeight: "32px",
+                      padding: "0 11px",
+                      borderRadius: "9px",
+                      border: "1px solid var(--template-border)",
+                      background: "var(--dashboard-input-surface, rgba(255,255,255,0.75))",
+                      color: "var(--dashboard-input-text, #111827)",
+                      font: "inherit",
+                      fontSize: "10.5px",
+                      outline: "none",
+                    }}
+                  />
+                  <select
+                    aria-label="Filter by category"
+                    value={selectedCategoryFilter}
+                    onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                    style={{
+                      minHeight: "32px",
+                      padding: "0 10px",
+                      borderRadius: "9px",
+                      border: "1px solid var(--template-border)",
+                      background: "var(--dashboard-input-surface, rgba(255,255,255,0.75))",
+                      color: "var(--dashboard-input-text, #111827)",
+                      font: "inherit",
+                      fontSize: "10.5px",
+                      fontWeight: 700,
+                      outline: "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <option value="All">All Categories</option>
+                    {allCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 4px 12px 1px", scrollbarWidth: "thin" }}>
+                  {visibleItems.length > 0 ? (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "10px" }}>
+                      {visibleItems.map(({ item, categoryKey }) => (
+                        <article
+                          key={`${categoryKey}-${item.id}`}
+                          style={{
+                            minWidth: 0,
+                            padding: "12px",
+                            border: "1px solid var(--template-border)",
+                            borderRadius: "13px",
+                            background: currentTheme.tileSurface,
+                            display: "flex",
+                            flexDirection: "column",
+                            justifyContent: "space-between",
+                            gap: "10px",
+                            boxShadow: "var(--dashboard-glass-shadow)",
+                          }}
+                        >
+                          <div style={{ display: "grid", gridTemplateColumns: "68px minmax(0, 1fr)", gap: "10px", alignItems: "center" }}>
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                style={{ width: "68px", height: "60px", objectFit: "cover", borderRadius: "9px", border: "1px solid var(--template-border)" }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: "68px",
+                                  height: "60px",
+                                  borderRadius: "9px",
+                                  border: "1px dashed var(--template-border)",
+                                  display: "grid",
+                                  placeItems: "center",
+                                  color: "var(--template-muted)",
+                                  background: "rgba(255,255,255,0.06)",
+                                }}
+                              >
+                                <Utensils size={18} />
+                              </div>
+                            )}
+
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "5px", flexWrap: "wrap" }}>
+                                {item.foodType !== "General" && <FoodTypeIndicator foodType={item.foodType} />}
+                                <strong style={{ color: "var(--template-text)", fontSize: "12.5px", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  {item.name}
+                                </strong>
+                              </div>
+                              <div style={{ marginTop: "3px", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                <span
+                                  style={{
+                                    padding: "2px 7px",
+                                    borderRadius: "999px",
+                                    border: "1px solid var(--template-border)",
+                                    fontSize: "9px",
+                                    fontWeight: 700,
+                                    color: "var(--template-muted)",
+                                  }}
+                                >
+                                  {item.category}
+                                </span>
+                                <span style={{ color: "#059669", fontSize: "12px", fontWeight: 900 }}>
+                                  ₹{item.price}
+                                </span>
+                                <span
+                                  style={{
+                                    padding: "2px 7px",
+                                    borderRadius: "999px",
+                                    border: `1px solid ${typeof item.stock === "number" && item.stock > 0 ? "rgba(16, 185, 129, 0.35)" : "rgba(239, 68, 68, 0.35)"}`,
+                                    fontSize: "9px",
+                                    fontWeight: 800,
+                                    color: typeof item.stock === "number" && item.stock > 0 ? "#059669" : "#dc2626",
+                                  }}
+                                >
+                                  {typeof item.stock === "number" && item.stock > 0 ? `Stock: ${item.stock}` : "Not Available"}
+                                </span>
+                              </div>
+                              {item.description && (
+                                <p style={{ margin: "4px 0 0", color: "var(--template-muted)", fontSize: "9.5px", lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  {item.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "6px", paddingTop: "7px", borderTop: "1px solid var(--template-border)" }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDraft(cloneMenu(activeMenu));
+                                setConfigurationTarget({
+                                  categoryName: item.category,
+                                  foodType: item.foodType || "General",
+                                  editItemId: item.id,
+                                });
+                              }}
+                              style={{
+                                minHeight: "28px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "0 10px",
+                                border: "1px solid var(--template-border)",
+                                borderRadius: "7px",
+                                background: "var(--template-surface)",
+                                color: "var(--template-text)",
+                                font: "inherit",
+                                fontSize: "10px",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Pencil size={11} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteFoodItem(categoryKey, item)}
+                              style={{
+                                minHeight: "28px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "0 10px",
+                                border: "1px solid rgba(220, 38, 38, 0.3)",
+                                borderRadius: "7px",
+                                background: "rgba(239, 68, 68, 0.08)",
+                                color: "#dc2626",
+                                font: "inherit",
+                                fontSize: "10px",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Trash2 size={11} /> Delete
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ padding: "28px", border: "1px dashed var(--template-border)", borderRadius: "14px", color: "var(--template-muted)", textAlign: "center", fontSize: "12px" }}>
+                      {flatMenuItems.length === 0
+                        ? "No food items in the menu yet. Click \"Add New Item\" to add canteen dishes."
+                        : `No food items match "${menuSearchQuery || selectedCategoryFilter}".`}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ════════ OPTION 1: EDIT MENU ITEMS (Original Menu Builder from Image 1) ════════ */}
           {(option === "edit" || (option === "new-menu" && newMenuStage === "builder")) && (
@@ -1817,7 +1853,9 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                                   <div key={item.id} style={{ display: "grid", gridTemplateColumns: item.image ? "minmax(0, 1fr) 56px" : "1fr", gap: "7px", alignItems: "center", paddingTop: "6px", borderTop: "1px solid var(--template-border)" }}>
                                     <div style={{ minWidth: 0 }}>
                                       <strong style={{ color: "var(--template-text)", fontSize: "10px" }}>{item.name}</strong>
-                                      <p style={{ margin: "2px 0", color: "var(--template-muted)", fontSize: "9px", lineHeight: 1.35 }}>{item.description}</p>
+                                      {item.description && (
+                                        <p style={{ margin: "2px 0", color: "var(--template-muted)", fontSize: "9px", lineHeight: 1.35 }}>{item.description}</p>
+                                      )}
                                       <span style={{ color: "var(--template-text)", fontSize: "10px", fontWeight: 800 }}>₹{item.price}</span>
                                     </div>
                                     {item.image && <img src={item.image} alt={item.name} style={{ width: "56px", height: "48px", objectFit: "cover", borderRadius: "7px" }} />}
@@ -1986,7 +2024,7 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
           {/* ════════ MenuItemConfigurator Overlay (Reusing Actual Component from Initialization) ════════ */}
           {configurationTarget && (
             <MenuItemConfigurator
-              key={`${configurationTarget.categoryName}-${configurationTarget.foodType}`}
+              key={`${configurationTarget.categoryName}-${configurationTarget.foodType}-${configurationTarget.editItemId ?? "new"}`}
               categoryName={configurationTarget.categoryName}
               foodType={configurationTarget.foodType}
               items={
@@ -1997,6 +2035,9 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                 ...(draft.itemsByCategory[`${configurationTarget.categoryName}-Non-Veg`] ?? []),
                 ...(draft.itemsByCategory[`${configurationTarget.categoryName}-General`] ?? []),
               ]}
+              initialEditItemId={configurationTarget.editItemId ?? null}
+              allowEmptyConfirm={Boolean(configurationTarget.editItemId)}
+              simpleMode={canteenMode}
               onItemsChange={(items) => {
                 updateDraft((current) => ({
                   ...current,
@@ -2017,7 +2058,8 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
               }}
               onConfirm={() => {
                 const { categoryName, foodType } = configurationTarget;
-                updateDraft((current) => {
+                let updatedMenuSnapshot: ManagedMenu | null = null;
+                const buildUpdatedMenu = (current: ManagedMenu): ManagedMenu => {
                   const selectedCategories = { ...current.selectedCategories, [categoryName]: true };
                   let selectedDietByCategory = { ...current.selectedDietByCategory };
                   if (foodType === "Veg" || foodType === "Non-Veg") {
@@ -2030,16 +2072,173 @@ export const MenuManagement: React.FC<MenuManagementProps> = ({
                       },
                     };
                   }
-                  return {
+                  const nextMenu = {
                     ...current,
                     selectedCategories,
                     selectedDietByCategory,
                   };
-                });
+                  updatedMenuSnapshot = nextMenu;
+                  return nextMenu;
+                };
+
+                if (canteenMode && option === "view") {
+                  const updatedMenu = buildUpdatedMenu(draft);
+                  const nextStored = {
+                    ...stored,
+                    menus: stored.menus.map((m) => (m.id === updatedMenu.id ? cloneMenu(updatedMenu) : m)),
+                  };
+                  persist(nextStored, updatedMenu, `Updated items for "${categoryName}".`);
+                  setConfigurationTarget(null);
+                  return;
+                }
+
+                updateDraft(buildUpdatedMenu);
+                void updatedMenuSnapshot;
                 setConfigurationTarget(null);
                 setNotification(`Updated items for "${categoryName}".`);
               }}
             />
+          )}
+
+          {/* ════════ Add New Item Category Picker Modal ════════ */}
+          {showAddItemTargetModal && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 50,
+                background: "rgba(0, 0, 0, 0.65)",
+                backdropFilter: "blur(6px)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "20px",
+              }}
+              onClick={() => setShowAddItemTargetModal(false)}
+            >
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setDraft(cloneMenu(activeMenu));
+                  setShowAddItemTargetModal(false);
+                  setConfigurationTarget({
+                    categoryName: addTargetCategory,
+                    foodType: addTargetFoodType,
+                  });
+                }}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: "100%",
+                  maxWidth: "380px",
+                  borderRadius: "20px",
+                  border: "1px solid rgba(255, 255, 255, 0.4)",
+                  background: menuIsDark ? "rgba(10, 25, 33, 0.95)" : "rgba(255, 255, 255, 0.95)",
+                  padding: "22px 26px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  boxShadow: "0 20px 50px rgba(0, 0, 0, 0.5)",
+                  color: menuIsDark ? "#ffffff" : "#111820",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 800 }}>Add new food item</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddItemTargetModal(false)}
+                    style={{ background: "transparent", border: 0, color: "var(--template-muted)", cursor: "pointer" }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <label style={{ display: "grid", gap: "5px", fontSize: "11px", fontWeight: 700 }}>
+                  <span>Category</span>
+                  <select
+                    value={addTargetCategory}
+                    onChange={(e) => {
+                      const cat = e.target.value;
+                      setAddTargetCategory(cat);
+                      const sec = activeMenu.sections.find((s) => s.categories.includes(cat));
+                      setAddTargetFoodType(sec?.supportsDiet ? "Veg" : "General");
+                    }}
+                    style={{
+                      minHeight: "36px",
+                      padding: "0 10px",
+                      borderRadius: "10px",
+                      border: "1px solid var(--template-border)",
+                      background: "#ffffff",
+                      color: "#111827",
+                      fontSize: "12px",
+                      outline: "none",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    {activeMenu.sections.flatMap((s) => s.categories).map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </label>
+
+                {activeMenu.sections.find((s) => s.categories.includes(addTargetCategory))?.supportsDiet && (
+                  <label style={{ display: "grid", gap: "5px", fontSize: "11px", fontWeight: 700 }}>
+                    <span>Food Type</span>
+                    <select
+                      value={addTargetFoodType}
+                      onChange={(e) => setAddTargetFoodType(e.target.value as "Veg" | "Non-Veg")}
+                      style={{
+                        minHeight: "36px",
+                        padding: "0 10px",
+                        borderRadius: "10px",
+                        border: "1px solid var(--template-border)",
+                        background: "#ffffff",
+                        color: "#111827",
+                        fontSize: "12px",
+                        outline: "none",
+                        fontFamily: "inherit",
+                      }}
+                    >
+                      <option value="Veg">Veg</option>
+                      <option value="Non-Veg">Non-Veg</option>
+                    </select>
+                  </label>
+                )}
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddItemTargetModal(false)}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: "10px",
+                      border: "1px solid var(--template-border)",
+                      background: "transparent",
+                      color: "inherit",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    style={{
+                      padding: "6px 16px",
+                      borderRadius: "10px",
+                      border: 0,
+                      background: "#28704b",
+                      color: "#fff",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Continue
+                  </button>
+                </div>
+              </form>
+            </div>
           )}
 
           {/* ════════ Add Category Modal ════════ */}

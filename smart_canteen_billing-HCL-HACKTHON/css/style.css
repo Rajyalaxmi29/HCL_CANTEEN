@@ -1,0 +1,75 @@
+/* ===== Liquid glass theme (shared by both pages) ===== */
+:root { --blue:#38bdf8; --blue-d:#2563eb; --orange:#F59E0B; --green:#22c55e; --ink:#1e293b; --muted:#64748b; --line:rgba(255,255,255,.72);
+  --glass:rgba(255,255,255,.48); --blur:blur(16px) saturate(160%);
+  --glow:0 8px 32px rgba(31,41,55,.10), 0 1px 3px rgba(31,41,55,.08), inset 0 1px 0 rgba(255,255,255,.9); }
+body { color:#172554; font-family:"Poppins",system-ui,sans-serif; min-height:100vh;
+  background-color:#fff;
+  background-image:radial-gradient(circle 800px at 100% 200px,#d5c5ff,transparent),linear-gradient(to right,#f0f0f0 1px,transparent 1px),linear-gradient(to bottom,#f0f0f0 1px,transparent 1px);
+  background-size:auto,6rem 4rem,6rem 4rem; background-attachment:fixed; }
+h1,h2,h3,.brand-font { font-family:"Fraunces",Georgia,serif; }
+.text-muted { color:var(--muted) !important; }
+.text-green { color:#15803d; }
+hr, .border-top, .border-bottom { border-color:rgba(148,163,184,.25) !important; }
+
+/* Shared surfaces use translucent white glass with soft neutral highlights. */
+.navbar, .hero, .page-head, .card, .alert, .modal-content {
+  background:var(--glass); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  border:1px solid var(--line); box-shadow:var(--glow); color:var(--ink); }
+.navbar::after, .hero::after, .page-head::after, .card::after, .modal-content::after {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:2;
+  background:
+    radial-gradient(ellipse 42% 3px at 50% 0%, rgba(255,255,255,.95), transparent 100%),
+    radial-gradient(ellipse 42% 3px at 50% 100%, rgba(255,255,255,.65), transparent 100%),
+    radial-gradient(ellipse 3px 34% at 0% 50%, rgba(255,255,255,.7), transparent 100%),
+    radial-gradient(ellipse 3px 34% at 100% 50%, rgba(255,255,255,.7), transparent 100%),
+    linear-gradient(135deg, rgba(255,255,255,.18), transparent 40%); }
+.card, .hero, .page-head { position:relative; overflow:hidden; }
+.card { border-radius:22px; transition:transform .25s, box-shadow .25s; }
+.card > * { position:relative; z-index:1; }
+.card.hoverable:hover { transform:translateY(-5px); box-shadow:0 12px 36px rgba(31,41,55,.16), inset 0 1px 0 rgba(255,255,255,.9); }
+
+.navbar { border-radius:0 0 24px 24px; border-top:0; }
+.navbar-brand { font-family:"Fraunces",serif; font-size:1.35rem; color:#1e293b !important; text-shadow:0 1px 1px rgba(255,255,255,.8); }
+.navbar .nav-link { color:var(--ink) !important; border-radius:20px; padding:.4rem .9rem !important; transition:all .2s; }
+.navbar .nav-link:hover { background:rgba(255,255,255,.72); box-shadow:0 4px 14px rgba(31,41,55,.10); }
+.navbar-toggler { background:rgba(255,255,255,.72) !important; border:1px solid rgba(255,255,255,.85); }
+
+.btn { border-radius:30px; font-weight:600; transition:transform .15s, box-shadow .15s; }
+.btn:active { transform:scale(.96); }
+.btn-primary { background:rgba(255,255,255,.62); border:1px solid rgba(255,255,255,.88); box-shadow:0 6px 18px rgba(31,41,55,.12), inset 0 1px 0 rgba(255,255,255,.9); color:#1e293b; -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); }
+.btn-primary:hover, .btn-primary:focus { background:rgba(255,255,255,.82); box-shadow:0 8px 22px rgba(31,41,55,.16), inset 0 1px 0 rgba(255,255,255,.95); color:#0f172a; }
+.btn-primary:disabled { opacity:.45; box-shadow:none; }
+.btn-accent { background:linear-gradient(135deg,#fbbf24,var(--orange)); border:0; color:#1F2937; box-shadow:0 0 16px rgba(245,158,11,.5); }
+.btn-accent:hover { transform:translateY(-2px); color:#1F2937; box-shadow:0 0 24px rgba(245,158,11,.8); }
+.btn-outline-secondary, .btn-outline-danger { background:rgba(255,255,255,.42); border-color:rgba(255,255,255,.8); color:var(--ink); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); }
+.btn-outline-secondary:hover { background:rgba(255,255,255,.76); border-color:#fff; color:#0f172a; }
+.btn-outline-danger { color:#fca5a5; border-color:rgba(252,165,165,.5); }
+.btn-outline-danger:hover { background:rgba(239,68,68,.35); color:#fff; }
+.btn:disabled, .btn.disabled { opacity:.45; }
+
+.form-control, .form-control:focus { background:rgba(255,255,255,.55); color:var(--ink); border:1px solid rgba(255,255,255,.85); border-radius:30px; -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); }
+.form-control:focus { border-color:#c4b5fd; box-shadow:0 0 0 3px rgba(196,181,253,.28); }
+.form-control::placeholder { color:var(--muted); }
+.badge-top { background:var(--orange); color:#1F2937; }
+.section-title { display:flex; align-items:center; gap:.6rem; color:#1e293b; font-weight:700; text-shadow:0 1px 1px rgba(255,255,255,.8); }
+.card .section-title { color:#1e293b; text-shadow:0 1px 1px rgba(255,255,255,.8); }
+.section-title::after { content:""; flex:1; height:1px; background:linear-gradient(90deg,rgba(148,163,184,.55),transparent); }
+
+.alert { border-radius:16px; }
+.alert-success { background:rgba(34,197,94,.22); color:#d1fae5; }
+.alert-danger { background:rgba(239,68,68,.25); color:#fee2e2; }
+.alert-warning { background:rgba(245,158,11,.25); color:#fef3c7; }
+.btn-close { filter:none; }
+
+/* bill modal */
+.modal-content { background:rgba(255,255,255,.68); border-radius:22px; }
+.modal-header, .modal-footer { border-color:rgba(148,163,184,.2); }
+.modal-title { color:#1e293b; font-family:"Fraunces",serif; }
+#billBody { font-family:"Courier New",monospace; color:var(--ink); }
+#billBody .table { --bs-table-color:var(--ink); }
+
+/* category tabs */
+.cat-tabs { display:flex; flex-wrap:wrap; gap:.5rem; }
+.cat-tab { border:1px solid rgba(255,255,255,.85); background:rgba(255,255,255,.46); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); border-radius:30px; padding:.4rem .95rem; font-weight:600; font-size:.9rem; color:var(--ink); display:flex; gap:.4rem; align-items:center; transition:all .2s; box-shadow:0 4px 14px rgba(31,41,55,.08), inset 0 1px 0 rgba(255,255,255,.8); }
+.cat-tab:hover, .cat-tab.active { background:rgba(255,255,255,.82); border-color:#fff; color:#0f172a; box-shadow:0 6px 18px rgba(31,41,55,.12), inset 0 1px 0 rgba(255,255,255,.95); }
+footer { color:#475569; font-size:.85rem; }
