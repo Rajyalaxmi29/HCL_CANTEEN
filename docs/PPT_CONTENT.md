@@ -1,5 +1,7 @@
 # Presentation Content — Smart Canteen Ordering & Billing System
 
+> Historical presentation notes for an earlier frontend version. The current project layout and server-backed behavior are documented in [the main README](../README.md).
+
 ## Slide 1 — Title and Team
 
 **Smart Canteen Ordering & Billing System**  
@@ -45,13 +47,13 @@ Customer Ordering Page (index.html)
   → Owner Dashboard (owner.html): cards, inventory, sales, chart, order history
 ```
 
-[`placeOrder()`](js/customer.js#L147) rechecks stock, then saves reduced inventory and the order together. [`showBill()`](js/billing.js#L40) renders the saved order details. The owner page reads the same state and refreshes when another same-origin tab changes it.
+[`placeOrder()`](../public/js/customer/customer.js#L147) rechecks stock, then saves reduced inventory and the order together. [`showBill()`](../public/js/billing.js#L40) renders the saved order details. The owner page reads the same state and refreshes when another same-origin tab changes it.
 
 ## Slide 5 — Important JavaScript Logic
 
 Actual excerpts from the project source:
 
-**Billing, coupon, and GST — [js/billing.js](js/billing.js), [calculateBill()](js/billing.js#L23)**
+**Billing, coupon, and GST — [../public/js/billing.js](../public/js/billing.js), [calculateBill()](../public/js/billing.js#L23)**
 
 ```js
 const calculateBill = (items, couponCode = "") => {
@@ -71,7 +73,7 @@ const calculateBill = (items, couponCode = "") => {
 };
 ```
 
-**Cart stock guard — [js/customer.js](js/customer.js), [addToCart()](js/customer.js#L72)**
+**Cart stock guard — [../public/js/customer/customer.js](../public/js/customer/customer.js), [addToCart()](../public/js/customer/customer.js#L72)**
 
 ```js
 const addToCart = (id, qty) => {
@@ -87,14 +89,14 @@ const addToCart = (id, qty) => {
 };
 ```
 
-**Cart persistence — [js/customer.js](js/customer.js), [js/storage.js](js/storage.js)**
+**Cart persistence — [../public/js/customer/customer.js](../public/js/customer/customer.js), [../public/js/api.js](../public/js/api.js)**
 
 ```js
 const persistCart = () => localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([...cart]));
 const saveState = state => localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 ```
 
-**Sales aggregation — [js/owner.js](js/owner.js), [generateSalesReport()](js/owner.js#L5)**
+**Sales aggregation — [../public/js/owner/owner.js](../public/js/owner/owner.js), [generateSalesReport()](../public/js/owner/owner.js#L5)**
 
 ```js
 const generateSalesReport = ({ menu, orders }) => {
@@ -147,7 +149,7 @@ Sample run is with the combo offer disabled, matching current configuration. The
 These points are inferred from the source and tests, not claims about individual team experiences.
 
 - Duplicate cart entries and stock limits: a `Map` maintains one row per item; quantity is checked on cart updates and again before order placement.
-- Consistent billing: a shared [`calculateBill()`](js/billing.js#L23) applies coupon eligibility, discounts, rounding, and GST.
+- Consistent billing: a shared [`calculateBill()`](../public/js/billing.js#L23) applies coupon eligibility, discounts, rounding, and GST.
 - Customer/owner data consistency: both pages use same-origin LocalStorage and listen for storage changes.
 - Sales visualization without a chart dependency: owner analytics are rendered as an interactive SVG donut and legend.
 

@@ -1,4 +1,7 @@
 # Smart Canteen Ordering & Billing System
+
+> Historical setup notes for an earlier frontend-only version. The current layout and setup instructions are in [the main README](../README.md).
+
 HCL JavaScript Team Challenge. A customer ordering page (`index.html`) and an owner dashboard (`owner.html`) sharing data through LocalStorage.
 
 ## Technologies
@@ -24,15 +27,15 @@ Open http://localhost:8000/index.html and http://localhost:8000/owner.html. Boot
 To reset all data, run `localStorage.removeItem("smartCanteenState")` in the browser console and refresh.
 
 ## Menu QR code (QR-only access)
-Opening `index.html` directly shows only the QR code; the menu, cart and hero stay hidden. Scanning the QR opens `index.html?qr=TOKEN#menu`, which unlocks the menu for that browser session (`js/access.js`, change `QR_TOKEN` to issue a new code). This is a front-end gate only, not real security. It is generated in the browser by `js/qr.js` (MIT-licensed `qrcode-generator` in `js/vendor/`), so it needs no internet or backend.
-Phones cannot open `localhost`. Serve with `python3 -m http.server 8000`, then either open the site via your computer's LAN address (e.g. `http://192.168.1.10:8000`) or type that address in the box under the QR and press **Update QR**. You can also set `menuBaseUrl` in `js/data.js`.
+Opening `index.html` directly shows only the QR code; the menu, cart and hero stay hidden. Scanning the QR opens `index.html?qr=TOKEN#menu`, which unlocks the menu for that browser session (`../public/js/customer/access.js`, change `QR_TOKEN` to issue a new code). This is a front-end gate only, not real security. It is generated in the browser by `../public/js/customer/qr.js` (MIT-licensed `qrcode-generator` in `../public/js/customer/`), so it needs no internet or backend.
+Phones cannot open `localhost`. Serve with `python3 -m http.server 8000`, then either open the site via your computer's LAN address (e.g. `http://192.168.1.10:8000`) or type that address in the box under the QR and press **Update QR**. You can also set `menuBaseUrl` in `../public/js/config.js`.
 
 ## Cart, search, ratings and UPI payment
 - **Cart button** sits beside the title in the navbar on every screen size and shows the item count.
 - **Search bar** above the menu filters by name, description or category across the whole menu. Clicking a category clears the search.
-- **Ratings:** every food shows a star rating and the number of ratings. The averages in `META` (`rating`, `votes` in `js/data.js`) are sample values. A customer can click the stars to add their own rating; it is saved in this browser (`smartCanteenRatings`) and included in the average.
+- **Ratings:** every food shows a star rating and the number of ratings. The averages in `META` (`rating`, `votes` in `../public/js/config.js`) are sample values. A customer can click the stars to add their own rating; it is saved in this browser (`smartCanteenRatings`) and included in the average.
 - **Payment method:** choose *Pay at counter* (places the order directly) or *Pay with UPI*. UPI opens a panel with the amount, the supplied static Paytm UPI QR, an "Open UPI app" button and a 12-digit UTR field. The order is saved with `paymentMethod`, `paymentStatus` and `paymentRef`, and shows on the bill and in the owner's order history.
-- **Set your UPI ID:** the payment QR image is `assets/images/upi-payment-qr.png`; its UPI ID and payee name are set in `CONFIG` (`js/data.js`). The static QR does not contain the order amount, so customers must enter the displayed amount after scanning. The **Open UPI app** link includes the exact bill amount.
+- **Set your UPI ID:** the payment QR image is `../public/assets/images/upi-payment-qr.png`; its UPI ID and payee name are set in `CONFIG` (`../public/js/config.js`). The static QR does not contain the order amount, so customers must enter the displayed amount after scanning. The **Open UPI app** link includes the exact bill amount.
 - **Limitation:** there is no payment gateway or backend, so the payment is not verified. The customer enters the UTR from their UPI app and the app only checks its format and that it was not reused. Real verification needs a payment gateway with a server.
 
 ## Workflow
@@ -43,10 +46,10 @@ Phones cannot open `localhost`. Serve with `python3 -m http.server 8000`, then e
 
 ## Billing order
 Subtotal → combo discount (if enabled) → coupon check → coupon discount → taxable amount → GST 5% → grand total. All amounts are rounded with `round2()`; display strings come from `formatMoney()`.
-**Assumption:** coupon eligibility (≥ ₹300) is checked on the subtotal *after* the combo discount. To change it, edit `calculateBill()` in `js/billing.js` (one commented line).
+**Assumption:** coupon eligibility (≥ ₹300) is checked on the subtotal *after* the combo discount. To change it, edit `calculateBill()` in `../public/js/billing.js` (one commented line).
 
 ## Enabling the combo offer
-In `js/data.js` set `comboEnabled: true` and refresh. 1 Veg Biryani + 1 Tea = ₹115 (saves ₹15 per combo, multiple combos supported via `Math.min(biryaniQty, teaQty)`).
+In `../public/js/config.js` set `comboEnabled: true` and refresh. 1 Veg Biryani + 1 Tea = ₹115 (saves ₹15 per combo, multiple combos supported via `Math.min(biryaniQty, teaQty)`).
 
 ## JavaScript concepts used
 let/const, arrays/objects, Map (cart), arrow functions, template literals, destructuring, spread, map/filter/find/reduce, Math.min, event listeners and delegation, DOM manipulation, LocalStorage + JSON, input validation.

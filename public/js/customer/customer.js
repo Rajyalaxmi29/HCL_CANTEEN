@@ -364,7 +364,7 @@ const showUpiView = (on) => $("cart").classList.toggle("upi-view", on);
 
 const openUpiPanel = () => {
     if (!/^[\w.-]{2,}@[A-Za-z]{2,}$/.test(CONFIG.upiId || "")) {
-        return showAlert("UPI is not set up. Add a valid upiId in js/data.js.", "danger");
+        return showAlert("UPI is not set up. Add a valid upiId in js/config.js.", "danger");
     }
     const bill = calculateBill(getCartItems(), couponCode);
     const uri = `upi://pay?pa=${CONFIG.upiId}&pn=${encodeURIComponent(CONFIG.upiName)}&am=${bill.grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent("Smart Canteen order")}`;

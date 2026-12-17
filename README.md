@@ -38,33 +38,51 @@ HCL Smart Canteen is a full-stack digital canteen system for browsing menus, man
 | Phase 1/legacy API | `http://localhost:5000/api/...` |
 | Versioned API | `http://localhost:5000/api/v1/...` |
 
-The Express server serves the UI from `smart_canteen_billing-HCL-HACKTHON/` and exposes all APIs on the same port.
+The Express server serves the UI from `public/` and exposes all APIs on the same port. The `/canteen` URL prefix remains available for compatibility.
 
 ## Project Structure
 
 ```text
 HCL_CANTEEN/
+├── api/
+│   └── index.js             # Vercel serverless entry point
+├── public/
+│   ├── index.html           # Customer ordering page
+│   ├── owner.html           # Owner login, menu builder, and dashboard
+│   ├── assets/
+│   │   └── images/          # Food, background, and payment QR images
+│   ├── css/
+│   │   ├── shared.css
+│   │   ├── customer.css
+│   │   └── owner.css
+│   └── js/
+│       ├── api.js           # Express API client and formatting helpers
+│       ├── config.js        # Shared UI configuration and helpers
+│       ├── billing.js
+│       ├── customer/
+│       │   ├── access.js
+│       │   ├── qr.js
+│       │   ├── qrcode.js
+│       │   └── customer.js
+│       └── owner/
+│           ├── dashboard.js # Current owner page entry point
+│           └── owner.js     # Retained owner script filename
 ├── server/
-│   ├── index.js             # Express app, routes, authentication, server startup
+│   ├── index.js             # Express app, route handlers, authentication, startup
 │   ├── db.js                # MongoDB connection and health status
 │   ├── canteenCore.js       # Shared billing, stock, order, and reporting logic
+│   ├── seedDefaults.js      # Default owner menu setup
 │   ├── controllers/         # v1 item, order, report, audit, and import handlers
 │   ├── middleware/          # Database, authentication, idempotency, and error handling
 │   ├── models/              # Mongoose schemas
 │   ├── routes/v1Routes.js   # Versioned REST API routes
-│   └── scripts/seed.js      # Optional sample database reset and seed
-├── smart_canteen_billing-HCL-HACKTHON/
-│   ├── index.html           # Customer menu and ordering page
-│   ├── owner.html           # Owner dashboard and menu setup page
-│   ├── css/                 # Shared, customer, and owner styles
-│   ├── js/                  # Customer, owner, dashboard, cart, billing, and QR logic
-│   └── assets/images/       # Food, branding, background, and payment QR assets
-├── public/                  # Additional public assets
-├── dist/                    # Generated build artifacts
+│   ├── scripts/seed.js      # Optional sample database reset and seed
+│   └── postman_collection.json
+├── docs/                    # Project notes, legacy reports, and screenshots
+├── .env                     # Local secrets; ignored by Git
 ├── .env.example             # Example environment configuration
 ├── package.json             # Dependencies and npm scripts
-├── server/postman_collection.json
-└── template1.png / template1_bg.png
+└── vercel.json              # Vercel function and routing configuration
 ```
 
 ## Database and MongoDB Connection
@@ -186,7 +204,7 @@ Use the Postman collection or `GET /api/health` to verify that the API and datab
 
 ## QR, UPI, and Storage Notes
 
-- `smart_canteen_billing-HCL-HACKTHON/js/qr.js` generates the menu QR in the browser.
+- `public/js/customer/qr.js` generates the menu QR in the browser.
 - QR access is a convenience gate, not secure authentication.
 - UPI QR and UTR fields are part of the demo payment flow; UPI payments are not verified through a payment gateway.
 - The owner dashboard requires an owner account/session for protected API operations.

@@ -34,7 +34,7 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const canteenPublicDir = path.resolve(__dirname, "../smart_canteen_billing-HCL-HACKTHON");
+const canteenPublicDir = path.resolve(__dirname, "../public");
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
@@ -53,11 +53,51 @@ const BUILT_IN_TEMPLATES = [
 
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "15mb" }));
+
+let initPromise = null;
+async function ensureInitialized() {
+  if (isDbConnected()) return;
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectToMongoDB();
+      if (isDbConnected()) {
+        await ensureDefaultCoupons();
+        await CanteenItem.updateMany({ isDeleted: { $exists: false } }, { $set: { isDeleted: false } });
+        await Order.updateMany({ isDeleted: { $exists: false } }, { $set: { isDeleted: false } });
+        await Promise.all([
+          CanteenItem.syncIndexes(),
+          Order.syncIndexes(),
+          Coupon.syncIndexes(),
+          AuditLog.syncIndexes(),
+          IdempotencyKey.syncIndexes(),
+        ]).catch((err) => console.error("Index sync warning:", err));
+      }
+    })().finally(() => {
+      if (!isDbConnected()) initPromise = null;
+    });
+  }
+  await initPromise;
+}
+
+app.use(async (req, _res, next) => {
+  if (
+    req.path.startsWith("/api")
+    || req.path.startsWith("/items")
+    || req.path.startsWith("/orders")
+    || req.path.startsWith("/reports")
+    || req.path.startsWith("/auditlogs")
+    || req.path.startsWith("/import")
+  ) {
+    await ensureInitialized();
+  }
+  next();
+});
+
 app.use("/canteen", express.static(canteenPublicDir));
 app.use(express.static(canteenPublicDir));
 
-const template1Path = path.resolve(__dirname, "../template1.png");
-const template1BgPath = path.resolve(__dirname, "../template1_bg.png");
+const template1Path = path.resolve(canteenPublicDir, "assets/images/template1.png");
+const template1BgPath = path.resolve(canteenPublicDir, "assets/images/template1_bg.png");
 app.get("/canteen/assets/images/template1.png", (_req, res) => res.sendFile(template1Path));
 app.get("/template1.png", (_req, res) => res.sendFile(template1Path));
 const sendTemplate1Bg = (_req, res) => {
@@ -121,18 +161,28 @@ function parseCookies(cookieHeader) {
   return map;
 }
 
-function setSessionCookie(res, email) {
+function isSecureRequest(req) {
+  return Boolean(
+    process.env.VERCEL
+    || process.env.NODE_ENV === "production"
+    || req?.secure
+    || req?.headers?.["x-forwarded-proto"] === "https",
+  );
+}
+
+function setSessionCookie(res, email, req) {
   const token = signToken(email);
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: isSecureRequest(req),
     path: "/",
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 }
 
-function clearSessionCookie(res) {
-  res.clearCookie(SESSION_COOKIE, { path: "/" });
+function clearSessionCookie(res, req) {
+  res.clearCookie(SESSION_COOKIE, { path: "/", sameSite: "lax", secure: isSecureRequest(req) });
 }
 
 function formatOwnerResponse(account) {
@@ -198,7 +248,7 @@ async function requireAuth(req, res, next) {
     }
     const account = await OwnerAccount.findOne({ email: email.toLowerCase() });
     if (!account) {
-      clearSessionCookie(res);
+      clearSessionCookie(res, req);
       return res.status(401).json({ error: "Account not found." });
     }
     req.owner = account;
@@ -242,7 +292,7 @@ app.post("/api/auth/signup", requireDb, async (req, res) => {
     });
 
     await seedOwnerDataIfEmpty(email, restaurantName);
-    setSessionCookie(res, email);
+    setSessionCookie(res, email, req);
     return res.status(201).json({ owner: formatOwnerResponse(account) });
   } catch (error) {
     console.error("Signup error:", error);
@@ -286,7 +336,7 @@ app.post("/api/auth/login", requireDb, async (req, res) => {
 
     await seedOwnerDataIfEmpty(email, account.restaurantName);
     await Menu.updateOne({ ownerEmail: email, isActive: true }, { $set: { updatedAt: new Date() } });
-    setSessionCookie(res, email);
+    setSessionCookie(res, email, req);
     return res.json({ owner: formatOwnerResponse(account) });
   } catch (error) {
     console.error("Login error:", error);
@@ -294,8 +344,8 @@ app.post("/api/auth/login", requireDb, async (req, res) => {
   }
 });
 
-app.post("/api/auth/logout", (_req, res) => {
-  clearSessionCookie(res);
+app.post("/api/auth/logout", (req, res) => {
+  clearSessionCookie(res, req);
   res.json({ ok: true });
 });
 
@@ -573,6 +623,7 @@ function ensureCustomerId(req, res) {
   res.cookie(CUSTOMER_COOKIE, customerId, {
     httpOnly: true,
     sameSite: "lax",
+    secure: isSecureRequest(req),
     path: "/",
     maxAge: 30 * 24 * 60 * 60 * 1000,
   });
@@ -1297,22 +1348,14 @@ app.use("/api/v1", v1Router);
 app.use("/api/v1", v1ErrorHandler);
 
 async function startServer() {
-  await connectToMongoDB();
-  if (isDbConnected()) {
-    await ensureDefaultCoupons();
-    await CanteenItem.updateMany({ isDeleted: { $exists: false } }, { $set: { isDeleted: false } });
-    await Order.updateMany({ isDeleted: { $exists: false } }, { $set: { isDeleted: false } });
-    await Promise.all([
-      CanteenItem.syncIndexes(),
-      Order.syncIndexes(),
-      Coupon.syncIndexes(),
-      AuditLog.syncIndexes(),
-      IdempotencyKey.syncIndexes(),
-    ]).catch((err) => console.error("Index sync warning:", err));
-  }
+  await ensureInitialized();
   app.listen(PORT, () => {
     console.log(`Smart Canteen API server listening on http://localhost:${PORT}`);
   });
 }
 
-void startServer();
+if (!process.env.VERCEL) {
+  void startServer();
+}
+
+export default app;
