@@ -178,8 +178,8 @@ function renderAuthStage() {
           </div>
           ${!isLogin ? `
           <div class="config-field">
-            <label for="authRestaurant">CANTEEN / RESTAURANT NAME *</label>
-            <input id="authRestaurant" name="restaurantName" required placeholder="e.g. HCL Smart Canteen">
+            <label for="authCanteenName">CANTEEN NAME (OPTIONAL)</label>
+            <input id="authCanteenName" name="restaurantName" placeholder="e.g. HCL Smart Canteen">
           </div>
           <div class="config-field">
             <label for="authTagline">TAGLINE (OPTIONAL)</label>
